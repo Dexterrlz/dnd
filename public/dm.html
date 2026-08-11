@@ -26,9 +26,11 @@ body {
   font-family: 'VT323', monospace; font-size: 17px;
   display: flex; flex-direction: column;
 }
-::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar { width: 9px; height: 9px; }
 ::-webkit-scrollbar-track { background: var(--bg); }
-::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--amber); }
+* { scrollbar-width: thin; scrollbar-color: var(--border) var(--bg); }
 
 /* ── AUTH ── */
 #auth-overlay {
@@ -61,6 +63,10 @@ body {
 .auth-box button:hover { opacity: .9; }
 .err-msg { color: var(--danger); min-height: 20px; margin-top: 8px; font-size: 15px; }
 
+/* ── APP LAYOUT ── */
+#app { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
+#app[hidden] { display: none; }
+
 /* ── HEADER ── */
 header {
   background: var(--panel); border-bottom: 2px solid var(--border);
@@ -92,9 +98,10 @@ header {
 /* ── WORKSPACE ── */
 .workspace { display: flex; flex: 1; overflow: hidden; }
 .sidebar {
-  width: var(--sw); flex-shrink: 0;
+  width: var(--sw); flex-shrink: 0; min-height: 0;
   background: var(--panel); border-right: 2px solid var(--border);
-  display: flex; flex-direction: column; overflow-y: auto;
+  display: flex; flex-direction: column;
+  overflow-y: scroll; overflow-x: hidden;
 }
 .sidebar-right { border-right: none; border-left: 2px solid var(--border); width: 250px; }
 
@@ -110,7 +117,10 @@ h3 {
 }
 
 /* ── LISTE ── */
-.item-list { list-style: none; margin-bottom: 8px; }
+.item-list {
+  list-style: none; margin-bottom: 8px;
+  max-height: 168px; overflow-y: auto;
+}
 .list-item {
   padding: 5px 8px; cursor: pointer; border-radius: 3px;
   font-size: 15px; white-space: nowrap; overflow: hidden;
@@ -226,7 +236,10 @@ p.muted { padding: 4px 0; }
   display: flex; flex-direction: column; gap: 7px; align-items: center;
 }
 #drop-zone.drag-over { border-color: var(--amber); color: var(--text); }
-#assets-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 8px; }
+#assets-grid {
+  display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 8px;
+  max-height: 320px; overflow-y: auto;
+}
 .asset-item {
   position: relative; background: #2a2118; border: 1px solid #3a2c1c;
   border-radius: 4px; overflow: hidden; cursor: pointer; aspect-ratio: 1;
@@ -268,6 +281,9 @@ p.muted { padding: 4px 0; }
     <span class="logo">🏰 DM BACK OFFICE</span>
     <div id="status-msg"></div>
     <div class="header-actions">
+      <button id="export-btn" class="hbtn" title="Scarica un backup completo: dungeon, personaggi e asset">⬇ Esporta</button>
+      <button id="import-btn" class="hbtn" title="Ripristina un backup esportato in precedenza">⬆ Importa</button>
+      <input id="import-input" type="file" accept=".json,application/json" hidden>
       <button id="reset-btn" class="hbtn" title="Resetta la sessione: enigmi e porte tornano allo stato iniziale">↺ Reset</button>
       <button id="save-btn" class="hbtn">💾 Salva</button>
       <a href="/" target="_blank" class="hbtn">🎮 Gioco</a>
@@ -1064,6 +1080,7 @@ function renderCharsList() {
   });
   if (!(S.config.characters || []).length)
     ul.innerHTML = '<p class="muted" style="font-size:13px;">Nessuno: accesso libero.</p>';
+  ul.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
 }
 
 document.getElementById('add-char-btn').onclick = () => {
@@ -1102,6 +1119,7 @@ function renderDungeonsList() {
     li.onclick = () => switchDungeon(i);
     ul.appendChild(li);
   });
+  ul.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
 }
 
 function switchDungeon(i) {
@@ -1157,6 +1175,7 @@ function renderRoomsList() {
     li.onclick = () => switchRoom(i);
     ul.appendChild(li);
   });
+  ul.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
 }
 
 function switchRoom(idx) {
@@ -1288,6 +1307,65 @@ document.getElementById('reset-btn').onclick = async () => {
   if (!confirm('Resettare la sessione?\nEnigmi e porte torneranno allo stato iniziale, i giocatori allo spawn.')) return;
   try { await API.reset(); showStatus('↺ Sessione resettata', 'ok'); }
   catch (e) { showStatus('❌ ' + e.message, 'err'); }
+};
+
+/* ── Export / Import ──────────────────────────────────────── */
+document.getElementById('export-btn').onclick = async () => {
+  const btn = document.getElementById('export-btn');
+  btn.disabled = true;
+  try {
+    const r = await fetch('/api/export', { headers: { 'x-dm-token': S.token } });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'dungeon-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    showStatus('⬇ Backup esportato', 'ok');
+  } catch (e) {
+    showStatus('❌ Export fallito: ' + e.message, 'err');
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+document.getElementById('import-btn').onclick = () =>
+  document.getElementById('import-input').click();
+
+document.getElementById('import-input').onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  let data;
+  try { data = JSON.parse(await file.text()); }
+  catch { showStatus('❌ Il file non è un JSON valido.', 'err'); return; }
+  if (data.format !== 'dungeon-export' || !data.config) {
+    showStatus('❌ Non è un file di export del dungeon.', 'err');
+    return;
+  }
+  const nAssets = (data.assets || []).length;
+  if (!confirm(`Importare il backup${data.exportedAt ? ' del ' + data.exportedAt.slice(0, 10) : ''}?\n` +
+               `Sostituirà dungeon, personaggi${nAssets ? ` e ${nAssets} asset` : ''} attuali sul server.\n` +
+               `Le modifiche non salvate andranno perse.`)) return;
+  const btn = document.getElementById('import-btn');
+  btn.disabled = true;
+  try {
+    await API.call('/api/import', { method: 'POST', body: JSON.stringify(data) });
+    Object.keys(imgCache).forEach(k => delete imgCache[k]);
+    S.config = await API.loadConfig();
+    S.dgIdx = Math.max(0, S.config.dungeons.findIndex(d => d.id === S.config.activeDungeon));
+    S.selObj = null; S.selCell = null;
+    await loadAssets();
+    renderDungeonsList();
+    renderCharsList();
+    switchRoom(0);
+    showStatus('✅ Backup importato e trasmesso ai giocatori!', 'ok');
+  } catch (err) {
+    showStatus('❌ Import fallito: ' + err.message, 'err');
+  } finally {
+    btn.disabled = false;
+  }
 };
 
 /* ── Asset ────────────────────────────────────────────────── */
