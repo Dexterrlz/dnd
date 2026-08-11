@@ -242,7 +242,8 @@ io.on('connection', socket => {
         name: character.name,
         asset: character.asset || null,
         image: character.image || null,
-        notes: character.notes || ''
+        notes: character.notes || '',
+        darkvision: !!character.darkvision
       } : null,
       rooms: publicRoomsState(),
       players: publicPlayers()

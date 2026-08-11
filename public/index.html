@@ -155,7 +155,12 @@
 
   const TILE = 40;
   const FLOOR=0, WALL=1, DOOR_LOCKED=2, DOOR_OPEN=3, WATER=4, RAMP=5, STAIRS=6;
-  const VIS_RADIUS = 2.5; // diametro 5 tile centrato sul personaggio
+  const VIS_RADIUS = 2.5;       // diametro 5 tile centrato sul personaggio
+  const DARKVISION_RADIUS = 8;  // personaggi con darkvision
+
+  function visRadius(){
+    return (state.character && state.character.darkvision) ? DARKVISION_RADIUS : VIS_RADIUS;
+  }
 
   const state = {
     myId: null,
@@ -252,22 +257,58 @@
   }
 
   /* ---------- VISIBILITA' / FOG ---------- */
+  function blocksSight(room, x, y){
+    const t = room.grid[y][x];
+    return t===WALL || t===DOOR_LOCKED;
+  }
+
+  // Linea di vista tra i centri di due tile: i muri e le porte chiuse bloccano.
+  // La tile di arrivo puo' essere essa stessa un muro (cosi' i muri a vista restano visibili).
+  function hasLOS(room, x0, y0, x1, y1){
+    const dx = x1-x0, dy = y1-y0;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    if(dist <= 1) return true;
+    const steps = Math.ceil(dist * 4);
+    for(let i=1; i<steps; i++){
+      const f = i/steps;
+      const x = Math.round(x0 + dx*f), y = Math.round(y0 + dy*f);
+      if(x===x1 && y===y1) break;
+      if(x===x0 && y===y0) continue;
+      if(blocksSight(room, x, y)) return false;
+    }
+    return true;
+  }
+
   function computeVisibility(room){
     const me = myPlayer();
     const vis = [];
     for(let y=0; y<room.rows; y++){ vis.push(new Array(room.cols).fill(false)); }
-    function reveal(cx, cy, radius){
-      const r2 = radius * radius;
-      const minX = Math.max(0, Math.floor(cx - radius)), maxX = Math.min(room.cols-1, Math.ceil(cx + radius));
-      const minY = Math.max(0, Math.floor(cy - radius)), maxY = Math.min(room.rows-1, Math.ceil(cy + radius));
+    if(!me) return vis;
+
+    // Tile illuminate dalle luci (la luce stessa non attraversa i muri)
+    const lit = [];
+    for(let y=0; y<room.rows; y++){ lit.push(new Array(room.cols).fill(false)); }
+    (room.lights || []).forEach(function(l){
+      const radius = l.radius || 3, r2 = radius*radius;
+      const minX = Math.max(0, Math.floor(l.x - radius)), maxX = Math.min(room.cols-1, Math.ceil(l.x + radius));
+      const minY = Math.max(0, Math.floor(l.y - radius)), maxY = Math.min(room.rows-1, Math.ceil(l.y + radius));
       for(let y=minY; y<=maxY; y++)
         for(let x=minX; x<=maxX; x++){
-          const dx = x-cx, dy = y-cy;
-          if(dx*dx + dy*dy <= r2) vis[y][x] = true;
+          const dx = x-l.x, dy = y-l.y;
+          if(dx*dx + dy*dy <= r2 && hasLOS(room, l.x, l.y, x, y)) lit[y][x] = true;
         }
-    }
-    if(me) reveal(me.x, me.y, VIS_RADIUS);
-    (room.lights || []).forEach(function(l){ reveal(l.x, l.y, l.radius || 3); });
+    });
+
+    // Una tile e' visibile solo se il giocatore ha linea di vista su di essa
+    // ed e' nel raggio della torcia oppure illuminata da una luce.
+    const radius = visRadius();
+    const r2 = radius * radius;
+    for(let y=0; y<room.rows; y++)
+      for(let x=0; x<room.cols; x++){
+        const dx = x-me.x, dy = y-me.y;
+        if(dx*dx + dy*dy > r2 && !lit[y][x]) continue;
+        if(hasLOS(room, me.x, me.y, x, y)) vis[y][x] = true;
+      }
     return vis;
   }
 
@@ -475,15 +516,19 @@
         }
       }
 
-      if(room.chest) drawChest(room.chest.x*TILE, room.chest.y*TILE, t);
-      (room.objects||[]).forEach(function(o){ drawObject(o.x*TILE, o.y*TILE, o, t); });
-      room.npcs.forEach(function(npc){ drawNpc(npc.x*TILE, npc.y*TILE, npc, t); });
+      function tileVisible(x, y){ return vis[y] && vis[y][x]; }
+
+      if(room.chest && tileVisible(room.chest.x, room.chest.y)) drawChest(room.chest.x*TILE, room.chest.y*TILE, t);
+      (room.objects||[]).forEach(function(o){ if(tileVisible(o.x, o.y)) drawObject(o.x*TILE, o.y*TILE, o, t); });
+      room.npcs.forEach(function(npc){ if(tileVisible(npc.x, npc.y)) drawNpc(npc.x*TILE, npc.y*TILE, npc, t); });
 
       Object.values(state.players)
-        .filter(function(p){ return p.roomIndex === myRoomIndex(); })
+        .filter(function(p){ return p.roomIndex === myRoomIndex() && (p.id===state.myId || tileVisible(p.x, p.y)); })
         .forEach(function(p){ drawPlayer(p.x*TILE, p.y*TILE, p, t, p.id===state.myId); });
 
-      (room.lights||[]).forEach(function(l){ drawLightGlow(l.x*TILE, l.y*TILE, l.radius||3, t); });
+      (room.lights||[]).forEach(function(l){
+        if(vis[l.y] && vis[l.y][l.x]) drawLightGlow(l.x*TILE, l.y*TILE, l.radius||3, t);
+      });
 
       // FOG OF WAR: copre tutto quello che non e' visibile
       ctx.fillStyle = '#050403';

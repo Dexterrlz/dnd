@@ -953,6 +953,7 @@ function renderProps() {
   <label>Sprite sulla mappa${assetSelect('p-ch-asset', data.asset, true)}</label>
   <label>Ritratto (scheda personaggio)${assetSelect('p-ch-image', data.image, true)}</label>
   <label>Caratteristiche / note<textarea id="p-ch-notes" rows="5">${esc(data.notes || '')}</textarea></label>
+  <label class="chk-row"><input type="checkbox" id="p-ch-darkvision"${data.darkvision ? ' checked' : ''}>Darkvision (vede a 8 caselle)</label>
   <div class="prop-actions">
     <button onclick="updateChar()">Aggiorna</button>
     <button onclick="deleteChar()" class="btn-danger">Elimina</button>
@@ -1066,7 +1067,7 @@ function renderCharsList() {
 }
 
 document.getElementById('add-char-btn').onclick = () => {
-  const c = { name: 'Nuovo Eroe', color: '', asset: '', image: '', notes: '' };
+  const c = { name: 'Nuovo Eroe', color: '', asset: '', image: '', notes: '', darkvision: false };
   S.config.characters.push(c);
   S.selObj = { type: 'char', data: c }; S.selCell = null;
   renderProps(); renderCharsList();
@@ -1079,6 +1080,7 @@ function updateChar() {
   c.asset = document.getElementById('p-ch-asset').value;
   c.image = document.getElementById('p-ch-image').value;
   c.notes = document.getElementById('p-ch-notes').value;
+  c.darkvision = document.getElementById('p-ch-darkvision').checked;
   renderCharsList(); showStatus('Personaggio aggiornato', 'ok');
 }
 
