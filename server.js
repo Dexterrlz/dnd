@@ -10,8 +10,7 @@ const app    = express();
 const server = http.createServer(app);
 const io     = new Server(server);
 
-app.use(express.static(path.join(__dirname, 'public')));
-app.use(express.json({ limit: '20mb' }));
+app.use(express.json({ limit: '100mb' }));
 
 /* ── Costanti ──────────────────────────────────────────────── */
 const MAX_PLAYERS   = 8;
@@ -24,10 +23,37 @@ const FLOOR = 0, WALL = 1, DOOR_LOCKED = 2, DOOR_OPEN = 3,
 const STEPS = [[0,-1],[0,1],[-1,0],[1,0]];
 
 const DM_PASSWORD  = process.env.DM_PASSWORD || 'dungeon';
-const DUNGEON_FILE = path.join(__dirname, 'dungeon.json');
-const ASSETS_DIR   = path.join(__dirname, 'public', 'assets');
+
+/* ── Persistenza ──────────────────────────────────────────────
+   Se DATA_DIR e' impostata (es. disco persistente su Render),
+   dungeon.json e gli asset vivono li' e sopravvivono ai deploy.
+   Senza DATA_DIR tutto resta nel repo come prima (sviluppo locale). */
+const DATA_DIR     = process.env.DATA_DIR || null;
+const REPO_DUNGEON = path.join(__dirname, 'dungeon.json');
+const REPO_ASSETS  = path.join(__dirname, 'public', 'assets');
+const DUNGEON_FILE = DATA_DIR ? path.join(DATA_DIR, 'dungeon.json') : REPO_DUNGEON;
+const ASSETS_DIR   = DATA_DIR ? path.join(DATA_DIR, 'assets')       : REPO_ASSETS;
 
 if (!fs.existsSync(ASSETS_DIR)) fs.mkdirSync(ASSETS_DIR, { recursive: true });
+
+/* Primo avvio con DATA_DIR vuota: migra i dati presenti nel repo */
+if (DATA_DIR) {
+  if (!fs.existsSync(DUNGEON_FILE) && fs.existsSync(REPO_DUNGEON)) {
+    fs.copyFileSync(REPO_DUNGEON, DUNGEON_FILE);
+    console.log('Migrato dungeon.json dal repo a', DUNGEON_FILE);
+  }
+  if (fs.existsSync(REPO_ASSETS)) {
+    fs.readdirSync(REPO_ASSETS).forEach(f => {
+      const dest = path.join(ASSETS_DIR, f);
+      if (!fs.existsSync(dest)) fs.copyFileSync(path.join(REPO_ASSETS, f), dest);
+    });
+  }
+}
+
+/* /assets viene servito dalla directory persistente (registrato
+   prima dello static generico cosi' ha la precedenza) */
+app.use('/assets', express.static(ASSETS_DIR));
+app.use(express.static(path.join(__dirname, 'public')));
 
 /* ── Griglia ──────────────────────────────────────────────── */
 function createGrid(cols, rows) {
@@ -361,6 +387,54 @@ app.post('/api/dungeon', dmAuth, (req, res) => {
     respawnAllPlayers();
     broadcastWorld();
     res.json({ ok: true });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+/* ── Export / Import (backup completo: config + asset) ────── */
+const ASSET_RE = /\.(png|jpg|jpeg|gif|svg|webp)$/i;
+
+app.get('/api/export', dmAuth, (req, res) => {
+  const assets = [];
+  try {
+    fs.readdirSync(ASSETS_DIR).filter(f => ASSET_RE.test(f)).forEach(f => {
+      assets.push({ name: f, data: fs.readFileSync(path.join(ASSETS_DIR, f)).toString('base64') });
+    });
+  } catch (e) { console.error('Export asset:', e.message); }
+  res.setHeader('Content-Disposition', 'attachment; filename="dungeon-export.json"');
+  res.json({
+    format: 'dungeon-export',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    config,
+    assets
+  });
+});
+
+app.post('/api/import', dmAuth, (req, res) => {
+  try {
+    const body = req.body;
+    if (!body || body.format !== 'dungeon-export' || !body.config)
+      return res.status(400).json({ error: 'File di export non valido' });
+
+    config = normalizeConfig(body.config);
+    fs.writeFileSync(DUNGEON_FILE, JSON.stringify(config, null, 2));
+
+    let imported = 0;
+    (body.assets || []).forEach(a => {
+      if (!a || typeof a.name !== 'string' || typeof a.data !== 'string') return;
+      const name = path.basename(a.name).replace(/[^a-zA-Z0-9.\-_]/g, '_');
+      if (!ASSET_RE.test(name)) return;
+      fs.writeFileSync(path.join(ASSETS_DIR, name), Buffer.from(a.data, 'base64'));
+      imported++;
+    });
+
+    rooms = buildRooms(activeDungeon().rooms);
+    respawnAllPlayers();
+    broadcastWorld();
+    res.json({ ok: true, assets: imported });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: e.message });
