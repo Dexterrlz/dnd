@@ -18,7 +18,7 @@
     color:var(--ink); font-family:'VT323', monospace;
     display:flex; align-items:center; justify-content:center; min-height:100vh;
   }
-  #app{ width:100%; max-width:640px; padding:18px; }
+  #app{ width:100%; max-width:720px; padding:18px; }
   .hud{
     display:flex; align-items:center; justify-content:space-between;
     padding:10px 14px; background:var(--panel); border:2px solid var(--wood);
@@ -40,6 +40,12 @@
     text-align:center; color:var(--amber); text-shadow:0 0 6px rgba(224,164,88,.5);
   }
   #progress{ font-size:18px; color:var(--teal); white-space:nowrap; }
+  #sheetBtn{
+    font-family:'VT323', monospace; font-size:16px; background:var(--wood);
+    border:1px solid #8a5a34; color:var(--ink); padding:3px 10px; border-radius:4px;
+    cursor:pointer; white-space:nowrap;
+  }
+  #sheetBtn:hover{ background:#7d4d2c; }
   #canvasWrap{ position:relative; border:2px solid var(--wood); border-top:none; background:#000; line-height:0; }
   canvas{ width:100%; height:auto; display:block; image-rendering:pixelated; image-rendering:crisp-edges; }
   #toast{
@@ -63,14 +69,20 @@
   }
   #overlay.open{ opacity:1; pointer-events:auto; }
   #dialog{
-    width:100%; max-width:440px; background:linear-gradient(180deg,#241a12,#1a130d);
+    width:100%; max-width:460px; max-height:88vh; overflow-y:auto;
+    background:linear-gradient(180deg,#241a12,#1a130d);
     border:3px solid var(--wood); border-radius:8px;
     box-shadow:0 0 0 1px #0008, 0 12px 30px rgba(0,0,0,.6);
     padding:18px 20px 20px; transform:translateY(8px) scale(.98); transition:transform .15s ease;
   }
   #overlay.open #dialog{ transform:translateY(0) scale(1); }
   #dialogName{ font-family:'Press Start 2P', monospace; font-size:12px; color:var(--amber); margin:0 0 12px; line-height:1.6; }
-  #dialogText{ font-size:22px; line-height:1.35; margin:0 0 16px; }
+  #dialogImage{
+    display:none; width:100%; max-height:46vh; object-fit:contain;
+    border:2px solid var(--wood); border-radius:6px; margin-bottom:12px;
+    image-rendering:auto; background:#0a0806;
+  }
+  #dialogText{ font-size:22px; line-height:1.35; margin:0 0 16px; white-space:pre-wrap; }
   #dialogFeedback{ font-size:18px; min-height:22px; margin:-6px 0 10px; }
   #dialogFeedback.ok{ color:#7fd68a; } #dialogFeedback.err{ color:var(--danger); }
   .options{ display:flex; flex-direction:column; gap:8px; }
@@ -103,8 +115,9 @@
 <div id="app">
   <div class="hud">
     <div class="torch"></div>
-    <div id="roomName">L'INGRESSO</div>
-    <div id="progress">Enigmi: 0/2</div>
+    <div id="roomName">—</div>
+    <div id="progress">Enigmi: 0/0</div>
+    <button id="sheetBtn" hidden>&#128220; Scheda</button>
     <div class="torch"></div>
   </div>
   <div id="canvasWrap">
@@ -112,12 +125,13 @@
     <div id="toast"></div>
   </div>
   <div id="party"></div>
-  <p class="hint">Muoviti con <kbd>&#8592;</kbd><kbd>&#8593;</kbd><kbd>&#8594;</kbd><kbd>&#8595;</kbd> o <kbd>WASD</kbd> &middot; avvicinati a un NPC per parlargli</p>
+  <p class="hint">Muoviti con <kbd>&#8592;</kbd><kbd>&#8593;</kbd><kbd>&#8594;</kbd><kbd>&#8595;</kbd> o <kbd>WASD</kbd> &middot; avvicinati a NPC e oggetti per interagire</p>
 </div>
 
 <div id="overlay">
   <div id="dialog">
     <h3 id="dialogName">???</h3>
+    <img id="dialogImage" alt="">
     <p id="dialogText"></p>
     <p id="dialogFeedback"></p>
     <div id="dialogOptions" class="options"></div>
@@ -128,7 +142,7 @@
 <div id="overlay2" class="open" style="position:fixed;inset:0;background:rgba(8,6,4,.85);display:flex;align-items:center;justify-content:center;padding:20px;z-index:20;">
   <div id="joinBox" style="width:100%;max-width:360px;background:linear-gradient(180deg,#241a12,#1a130d);border:3px solid #6b4226;border-radius:8px;padding:22px;">
     <h2 style="font-family:'Press Start 2P',monospace;font-size:14px;color:#e0a458;margin:0 0 18px;text-align:center;line-height:1.7;">IL DUNGEON<br>DEGLI ENIGMI</h2>
-    <input id="nameInput" type="text" maxlength="16" placeholder="Il tuo nome (max 16 caratteri)">
+    <input id="nameInput" type="text" maxlength="24" placeholder="Nome del personaggio">
     <button id="joinBtn">Entra nel dungeon</button>
     <p id="joinError"></p>
   </div>
@@ -140,10 +154,12 @@
   "use strict";
 
   const TILE = 40;
-  const FLOOR = 0, WALL = 1, DOOR_LOCKED = 2, DOOR_OPEN = 3;
+  const FLOOR=0, WALL=1, DOOR_LOCKED=2, DOOR_OPEN=3, WATER=4, RAMP=5, STAIRS=6;
+  const VIS_RADIUS = 2.5; // diametro 5 tile centrato sul personaggio
 
   const state = {
     myId: null,
+    character: null,
     rooms: [],
     players: {},
     dialogOpen: false,
@@ -151,6 +167,17 @@
   };
 
   const socket = io();
+
+  /* ---------- CACHE IMMAGINI ASSET ---------- */
+  const imgCache = {};
+  function getImg(name){
+    if(!name) return null;
+    if(imgCache[name]) return imgCache[name].complete && imgCache[name].naturalWidth ? imgCache[name] : null;
+    const img = new Image();
+    img.src = '/assets/' + encodeURIComponent(name);
+    imgCache[name] = img;
+    return null;
+  }
 
   /* ---------- JOIN SCREEN ---------- */
   const overlay2 = document.getElementById('overlay2');
@@ -173,11 +200,15 @@
 
   socket.on('init', function(data){
     state.myId = data.you;
+    state.character = data.character;
     state.rooms = data.rooms;
     state.players = {};
     data.players.forEach(function(p){ state.players[p.id] = p; });
     overlay2.classList.remove('open');
     overlay2.style.display = 'none';
+    if(state.character && (state.character.image || state.character.notes)){
+      document.getElementById('sheetBtn').hidden = false;
+    }
     sizeCanvas();
     updateHud();
   });
@@ -189,7 +220,7 @@
     sizeCanvas();
     updateHud();
   });
-  socket.on('roomsUpdate', function(rooms){ state.rooms = rooms; updateHud(); });
+  socket.on('roomsUpdate', function(rooms){ state.rooms = rooms; sizeCanvas(); updateHud(); });
   socket.on('blocked', function(msg){ showToast(msg); });
   socket.on('chestFound', function(data){ showToast(data.name + ' ha trovato il tesoro!'); });
 
@@ -216,11 +247,31 @@
   function sizeCanvas(){
     const room = state.rooms[myRoomIndex()];
     if(!room) return;
-    canvas.width = room.cols * TILE;
-    canvas.height = room.rows * TILE;
+    if(canvas.width !== room.cols*TILE) canvas.width = room.cols * TILE;
+    if(canvas.height !== room.rows*TILE) canvas.height = room.rows * TILE;
   }
 
-  /* ---------- DISEGNO SEGNAPOSTO ---------- */
+  /* ---------- VISIBILITA' / FOG ---------- */
+  function computeVisibility(room){
+    const me = myPlayer();
+    const vis = [];
+    for(let y=0; y<room.rows; y++){ vis.push(new Array(room.cols).fill(false)); }
+    function reveal(cx, cy, radius){
+      const r2 = radius * radius;
+      const minX = Math.max(0, Math.floor(cx - radius)), maxX = Math.min(room.cols-1, Math.ceil(cx + radius));
+      const minY = Math.max(0, Math.floor(cy - radius)), maxY = Math.min(room.rows-1, Math.ceil(cy + radius));
+      for(let y=minY; y<=maxY; y++)
+        for(let x=minX; x<=maxX; x++){
+          const dx = x-cx, dy = y-cy;
+          if(dx*dx + dy*dy <= r2) vis[y][x] = true;
+        }
+    }
+    if(me) reveal(me.x, me.y, VIS_RADIUS);
+    (room.lights || []).forEach(function(l){ reveal(l.x, l.y, l.radius || 3); });
+    return vis;
+  }
+
+  /* ---------- DISEGNO TILE ---------- */
   function drawFloor(px, py){
     ctx.fillStyle = '#59503f'; ctx.fillRect(px, py, TILE, TILE);
     ctx.fillStyle = 'rgba(0,0,0,0.10)';
@@ -244,6 +295,48 @@
     ctx.stroke();
   }
 
+  function drawWater(px, py, t){
+    ctx.fillStyle = '#1e3a52'; ctx.fillRect(px, py, TILE, TILE);
+    ctx.strokeStyle = 'rgba(120,180,220,0.5)'; ctx.lineWidth = 1.5;
+    const ph = t/600;
+    for(let i=0;i<2;i++){
+      const wy = py + 12 + i*16 + Math.sin(ph + px*0.15 + i*2)*2;
+      ctx.beginPath();
+      ctx.moveTo(px+4, wy);
+      ctx.quadraticCurveTo(px+TILE/2, wy + Math.sin(ph*1.3 + i)*3, px+TILE-4, wy);
+      ctx.stroke();
+    }
+  }
+
+  function drawRamp(px, py){
+    drawFloor(px, py);
+    ctx.fillStyle = 'rgba(160,140,100,0.55)';
+    ctx.beginPath();
+    ctx.moveTo(px+6, py+TILE-8);
+    ctx.lineTo(px+TILE-8, py+8);
+    ctx.lineTo(px+TILE-8, py+TILE-8);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#c9bda3'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(px+10, py+TILE-12); ctx.lineTo(px+TILE-12, py+12);
+    ctx.moveTo(px+TILE-12, py+12); ctx.lineTo(px+TILE-20, py+12);
+    ctx.moveTo(px+TILE-12, py+12); ctx.lineTo(px+TILE-12, py+20);
+    ctx.stroke();
+  }
+
+  function drawStairs(px, py){
+    drawFloor(px, py);
+    ctx.fillStyle = '#8a7a5a';
+    const steps = 4;
+    for(let i=0;i<steps;i++){
+      const h = (TILE-10)/steps;
+      ctx.fillRect(px+5+i*3, py+5+i*h, TILE-10-i*6, h-1);
+    }
+    ctx.fillStyle = '#e0a458'; ctx.font = 'bold 11px monospace';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    ctx.fillText('▲', px+TILE/2, py+TILE-3);
+  }
+
   function drawDoor(px, py, locked){
     ctx.fillStyle = '#59503f'; ctx.fillRect(px, py, TILE, TILE);
     ctx.fillStyle = '#6b4226'; ctx.fillRect(px+4, py+3, TILE-8, TILE-6);
@@ -261,6 +354,27 @@
       ctx.fillStyle = '#8a5a34';
       ctx.fillRect(px+4, py+3, 5, TILE-6);
       ctx.fillRect(px+TILE-9, py+3, 5, TILE-6);
+    }
+  }
+
+  function drawObject(px, py, obj, t){
+    const img = getImg(obj.asset);
+    if(img){
+      ctx.drawImage(img, px+2, py+2, TILE-4, TILE-4);
+    } else {
+      const glow = 0.1 + Math.abs(Math.sin(t/600))*0.1;
+      ctx.fillStyle = 'rgba(224,164,88,'+glow+')';
+      ctx.fillRect(px+4, py+4, TILE-8, TILE-8);
+      ctx.strokeStyle = '#e0a458'; ctx.lineWidth = 2;
+      ctx.strokeRect(px+6, py+6, TILE-12, TILE-12);
+      ctx.fillStyle = '#e0a458'; ctx.font = 'bold 15px monospace';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('?', px+TILE/2, py+TILE/2);
+    }
+    if(obj.image){
+      ctx.fillStyle = '#4fd1c5'; ctx.font = 'bold 12px monospace';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.fillText('👁', px+TILE/2, py+4);
     }
   }
 
@@ -287,25 +401,31 @@
   }
 
   function drawPlayer(px, py, player, t, isMe){
-    const bob = Math.sin(t/500 + px) * 1.5;
-    const cx = px+TILE/2, cy = py+TILE/2+bob;
-    ctx.fillStyle = player.color || '#4fd1c5';
-    ctx.beginPath();
-    ctx.moveTo(cx-11, cy+15); ctx.quadraticCurveTo(cx, cy-3, cx+11, cy+15);
-    ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#f0dcb8';
-    ctx.beginPath(); ctx.arc(cx, cy-9, 8, 0, Math.PI*2); ctx.fill();
-    ctx.fillStyle = '#1a140f';
-    let nx=cx, ny=cy-9;
-    if(player.dir==='up') ny -= 11;
-    if(player.dir==='down') ny += 11;
-    if(player.dir==='left') nx -= 11;
-    if(player.dir==='right') nx += 11;
-    ctx.beginPath(); ctx.arc(nx, ny, 2.6, 0, Math.PI*2); ctx.fill();
+    const sprite = getImg(player.asset);
+    if(sprite){
+      const bob = Math.sin(t/500 + px) * 1.5;
+      ctx.drawImage(sprite, px+3, py+3+bob, TILE-6, TILE-6);
+    } else {
+      const bob = Math.sin(t/500 + px) * 1.5;
+      const cx = px+TILE/2, cy = py+TILE/2+bob;
+      ctx.fillStyle = player.color || '#4fd1c5';
+      ctx.beginPath();
+      ctx.moveTo(cx-11, cy+15); ctx.quadraticCurveTo(cx, cy-3, cx+11, cy+15);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#f0dcb8';
+      ctx.beginPath(); ctx.arc(cx, cy-9, 8, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#1a140f';
+      let nx=cx, ny=cy-9;
+      if(player.dir==='up') ny -= 11;
+      if(player.dir==='down') ny += 11;
+      if(player.dir==='left') nx -= 11;
+      if(player.dir==='right') nx += 11;
+      ctx.beginPath(); ctx.arc(nx, ny, 2.6, 0, Math.PI*2); ctx.fill();
+    }
     ctx.font = (isMe ? 'bold ' : '') + '13px VT323, monospace';
     ctx.textAlign = 'center';
     ctx.fillStyle = player.color || '#4fd1c5';
-    ctx.fillText(player.name, cx, py-10);
+    ctx.fillText(player.name, px+TILE/2, py-6);
   }
 
   function drawChest(px, py, t){
@@ -318,27 +438,58 @@
     ctx.fillStyle = '#d4af37'; ctx.fillRect(px+TILE/2-3, py+18, 6, 8);
   }
 
+  function drawLightGlow(px, py, radius, t){
+    const flick = 0.12 + Math.abs(Math.sin(t/300 + px))*0.06;
+    const grad = ctx.createRadialGradient(px+TILE/2, py+TILE/2, 4, px+TILE/2, py+TILE/2, radius*TILE);
+    grad.addColorStop(0, 'rgba(255,210,122,'+flick+')');
+    grad.addColorStop(1, 'rgba(255,210,122,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(px+TILE/2-radius*TILE, py+TILE/2-radius*TILE, radius*TILE*2, radius*TILE*2);
+    // fiamma
+    ctx.fillStyle = '#ffd27a';
+    ctx.beginPath();
+    ctx.ellipse(px+TILE/2, py+TILE/2-2+Math.sin(t/200)*1.5, 4, 7, 0, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = '#8a5a2e';
+    ctx.fillRect(px+TILE/2-2, py+TILE/2+4, 4, 10);
+  }
+
   /* ---------- RENDER LOOP ---------- */
   function render(t){
     const room = state.rooms[myRoomIndex()];
     if(room){
+      const vis = computeVisibility(room);
+
       for(let y=0; y<room.rows; y++){
         for(let x=0; x<room.cols; x++){
           const px = x*TILE, py = y*TILE;
           const tile = room.grid[y][x];
           if(tile===WALL) drawWall(px, py);
+          else if(tile===WATER) drawWater(px, py, t);
+          else if(tile===RAMP) drawRamp(px, py);
+          else if(tile===STAIRS) drawStairs(px, py);
           else{
             drawFloor(px, py);
             if(tile===DOOR_LOCKED || tile===DOOR_OPEN) drawDoor(px, py, tile===DOOR_LOCKED);
           }
         }
       }
+
       if(room.chest) drawChest(room.chest.x*TILE, room.chest.y*TILE, t);
+      (room.objects||[]).forEach(function(o){ drawObject(o.x*TILE, o.y*TILE, o, t); });
       room.npcs.forEach(function(npc){ drawNpc(npc.x*TILE, npc.y*TILE, npc, t); });
 
       Object.values(state.players)
         .filter(function(p){ return p.roomIndex === myRoomIndex(); })
         .forEach(function(p){ drawPlayer(p.x*TILE, p.y*TILE, p, t, p.id===state.myId); });
+
+      (room.lights||[]).forEach(function(l){ drawLightGlow(l.x*TILE, l.y*TILE, l.radius||3, t); });
+
+      // FOG OF WAR: copre tutto quello che non e' visibile
+      ctx.fillStyle = '#050403';
+      for(let y=0; y<room.rows; y++)
+        for(let x=0; x<room.cols; x++)
+          if(!vis[y][x]) ctx.fillRect(x*TILE, y*TILE, TILE, TILE);
     }
     requestAnimationFrame(render);
   }
@@ -371,25 +522,31 @@
     });
   }
 
-  /* ---------- DIALOGO / ENIGMI ---------- */
+  /* ---------- DIALOGO ---------- */
   const overlay = document.getElementById('overlay');
   const dialogName = document.getElementById('dialogName');
+  const dialogImage = document.getElementById('dialogImage');
   const dialogText = document.getElementById('dialogText');
   const dialogFeedback = document.getElementById('dialogFeedback');
   const dialogOptions = document.getElementById('dialogOptions');
   const dialogClose = document.getElementById('dialogClose');
 
+  function resetDialog(){
+    dialogFeedback.textContent = ''; dialogFeedback.className = '';
+    dialogOptions.innerHTML = '';
+    dialogImage.style.display = 'none'; dialogImage.src = '';
+    dialogText.textContent = '';
+  }
+
   function openDialog(npc){
     state.dialogOpen = true;
     state.activeNpc = npc;
-    dialogFeedback.textContent = ''; dialogFeedback.className = '';
+    resetDialog();
     dialogName.textContent = npc.name;
     if(npc.solved){
       dialogText.textContent = "Questo enigma e' gia' stato risolto dal gruppo. La via e' libera.";
-      dialogOptions.innerHTML = '';
     } else {
       dialogText.textContent = npc.question;
-      dialogOptions.innerHTML = '';
       npc.options.forEach(function(opt, i){
         const btn = document.createElement('button');
         btn.className = 'opt-btn'; btn.textContent = opt;
@@ -401,6 +558,37 @@
     }
     overlay.classList.add('open');
   }
+
+  function openObjectDialog(obj){
+    state.dialogOpen = true;
+    state.activeNpc = null;
+    resetDialog();
+    dialogName.textContent = obj.name || 'Oggetto';
+    if(obj.image){
+      dialogImage.src = '/assets/' + encodeURIComponent(obj.image);
+      dialogImage.style.display = 'block';
+    } else {
+      dialogText.textContent = 'Osservi ' + (obj.name || "l'oggetto") + ' da vicino, ma non noti nulla di particolare.';
+    }
+    overlay.classList.add('open');
+  }
+
+  function openSheetDialog(){
+    const c = state.character;
+    if(!c) return;
+    state.dialogOpen = true;
+    state.activeNpc = null;
+    resetDialog();
+    dialogName.textContent = c.name;
+    if(c.image){
+      dialogImage.src = '/assets/' + encodeURIComponent(c.image);
+      dialogImage.style.display = 'block';
+    }
+    if(c.notes) dialogText.textContent = c.notes;
+    overlay.classList.add('open');
+  }
+  document.getElementById('sheetBtn').addEventListener('click', openSheetDialog);
+
   function closeDialog(){
     state.dialogOpen = false; state.activeNpc = null;
     overlay.classList.remove('open');
@@ -421,11 +609,18 @@
     const npc = room.npcs.find(function(n){ return n.x===nx && n.y===ny; });
     if(npc){ openDialog(npc); return; }
 
+    const obj = (room.objects||[]).find(function(o){ return o.x===nx && o.y===ny; });
+    if(obj){
+      openObjectDialog(obj);
+      if(obj.blocking !== false) return;
+      // non bloccante: il movimento prosegue
+    }
+
     if(room.chest && room.chest.x===nx && room.chest.y===ny){
       socket.emit('chestFound');
+      resetDialog();
       dialogName.textContent = 'Il Tesoro del Dungeon';
       dialogText.textContent = 'Il gruppo ha raggiunto il tesoro! La sessione puo\' continuare da qui.';
-      dialogFeedback.textContent=''; dialogFeedback.className=''; dialogOptions.innerHTML='';
       state.dialogOpen = true; state.activeNpc = null;
       overlay.classList.add('open');
       return;
@@ -433,6 +628,7 @@
 
     const tile = room.grid[ny][nx];
     if(tile===WALL){ showToast('E\' un muro.'); return; }
+    if(tile===WATER){ showToast('L\'acqua e\' troppo profonda.'); return; }
     if(tile===DOOR_LOCKED){ showToast('La porta e\' chiusa a chiave. Risolvi l\'enigma per aprirla.'); return; }
 
     me.dir = dir; // aggiornamento ottimistico locale, confermato dal server

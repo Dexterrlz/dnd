@@ -1,9 +1,9 @@
 "use strict";
 
-const path   = require('path');
-const fs     = require('fs');
+const path    = require('path');
+const fs      = require('fs');
 const express = require('express');
-const http   = require('http');
+const http    = require('http');
 const { Server } = require('socket.io');
 
 const app    = express();
@@ -11,12 +11,16 @@ const server = http.createServer(app);
 const io     = new Server(server);
 
 app.use(express.static(path.join(__dirname, 'public')));
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '20mb' }));
 
 /* ── Costanti ──────────────────────────────────────────────── */
-const MAX_PLAYERS   = 4;
-const PLAYER_COLORS = ['#4fd1c5', '#e0a458', '#d4557e', '#8fbf5a'];
-const FLOOR = 0, WALL = 1, DOOR_LOCKED = 2, DOOR_OPEN = 3;
+const MAX_PLAYERS   = 8;
+const PLAYER_COLORS = ['#4fd1c5', '#e0a458', '#d4557e', '#8fbf5a', '#7a9fd4', '#c99df0', '#e0e058', '#d48a58'];
+
+// Tipi di tile
+const FLOOR = 0, WALL = 1, DOOR_LOCKED = 2, DOOR_OPEN = 3,
+      WATER = 4, RAMP = 5, STAIRS = 6;
+
 const STEPS = [[0,-1],[0,1],[-1,0],[1,0]];
 
 const DM_PASSWORD  = process.env.DM_PASSWORD || 'dungeon';
@@ -32,8 +36,8 @@ function createGrid(cols, rows) {
       (x === 0 || y === 0 || x === cols - 1 || y === rows - 1) ? WALL : FLOOR));
 }
 
-/* ── Definizione dungeon di default ───────────────────────── */
-const DEFAULT_DEF = [
+/* ── Dungeon di default ───────────────────────────────────── */
+const DEFAULT_ROOMS = [
   {
     name: "L'INGRESSO", cols: 12, rows: 8,
     spawn: { x: 1, y: 1 },
@@ -47,7 +51,7 @@ const DEFAULT_DEF = [
       }
     }],
     doors: [{ id: 'd0', x: 11, y: 4, locked: true, toRoom: 1, toX: 1, toY: 4 }],
-    chest: null
+    chest: null, lights: [], objects: [], stairs: []
   },
   {
     name: "LA BIBLIOTECA PERDUTA", cols: 12, rows: 8,
@@ -62,50 +66,98 @@ const DEFAULT_DEF = [
       }
     }],
     doors: [{ id: 'd1', x: 11, y: 4, locked: true, toRoom: 2, toX: 1, toY: 4 }],
-    chest: null
+    chest: null, lights: [], objects: [], stairs: []
   },
   {
     name: "LA SALA DEL TESORO", cols: 12, rows: 8,
     spawn: { x: 1, y: 4 },
     npcs: [], doors: [],
-    chest: { x: 9, y: 3 }
+    chest: { x: 9, y: 3 }, lights: [], objects: [], stairs: []
   }
 ];
 
-/* ── Costruisce rooms da definizione ──────────────────────── */
+function defaultConfig() {
+  return {
+    version: 2,
+    activeDungeon: 'dg_default',
+    dungeons: [{ id: 'dg_default', name: 'Dungeon degli Enigmi', rooms: DEFAULT_ROOMS }],
+    characters: []
+  };
+}
+
+/* ── Normalizzazione config (migra il vecchio formato array) ─ */
+function normalizeConfig(raw) {
+  if (!raw) return defaultConfig();
+  if (Array.isArray(raw)) {
+    return {
+      version: 2,
+      activeDungeon: 'dg_default',
+      dungeons: [{ id: 'dg_default', name: 'Dungeon degli Enigmi', rooms: raw }],
+      characters: []
+    };
+  }
+  const cfg = {
+    version: 2,
+    activeDungeon: raw.activeDungeon,
+    dungeons: Array.isArray(raw.dungeons) ? raw.dungeons : [],
+    characters: Array.isArray(raw.characters) ? raw.characters : []
+  };
+  if (!cfg.dungeons.length)
+    cfg.dungeons = [{ id: 'dg_default', name: 'Dungeon', rooms: DEFAULT_ROOMS }];
+  cfg.dungeons.forEach((d, i) => {
+    if (!d.id)   d.id = 'dg_' + i;
+    if (!d.name) d.name = 'Dungeon ' + (i + 1);
+    if (!Array.isArray(d.rooms) || !d.rooms.length)
+      d.rooms = [{ name: 'STANZA 1', cols: 12, rows: 8, spawn: { x: 1, y: 1 },
+                   npcs: [], doors: [], chest: null, lights: [], objects: [], stairs: [] }];
+  });
+  if (!cfg.dungeons.some(d => d.id === cfg.activeDungeon))
+    cfg.activeDungeon = cfg.dungeons[0].id;
+  return cfg;
+}
+
+/* ── Costruisce stanze runtime dalla definizione ──────────── */
 function buildRooms(defs) {
   return defs.map(def => {
     const room = {
       name:  def.name,
       cols:  def.cols,
       rows:  def.rows,
-      spawn: { ...def.spawn },
-      npcs:  (def.npcs  || []).map(n => ({
+      spawn: { ...(def.spawn || { x: 1, y: 1 }) },
+      npcs:  (def.npcs || []).map(n => ({
         ...n, solved: false,
-        riddle: { ...n.riddle, options: [...n.riddle.options] }
+        riddle: { ...n.riddle, options: [...(n.riddle?.options || [])] }
       })),
-      doors: (def.doors || []).map(d => ({ ...d })),
+      doors:   (def.doors   || []).map(d => ({ ...d })),
+      lights:  (def.lights  || []).map(l => ({ ...l })),
+      objects: (def.objects || []).map(o => ({ ...o })),
+      stairs:  (def.stairs  || []).map(s => ({ ...s })),
       chest: def.chest ? { ...def.chest } : null,
       grid:  def.grid ? def.grid.map(r => [...r]) : createGrid(def.cols, def.rows)
     };
-    room.doors.forEach(d => {
-      if (d.y >= 0 && d.y < room.rows && d.x >= 0 && d.x < room.cols)
-        room.grid[d.y][d.x] = d.locked ? DOOR_LOCKED : DOOR_OPEN;
-    });
+    const inBounds = (x, y) => x >= 0 && y >= 0 && x < room.cols && y < room.rows;
+    room.doors.forEach(d => { if (inBounds(d.x, d.y)) room.grid[d.y][d.x] = d.locked ? DOOR_LOCKED : DOOR_OPEN; });
+    room.stairs.forEach(s => { if (inBounds(s.x, s.y)) room.grid[s.y][s.x] = STAIRS; });
     return room;
   });
 }
 
-/* ── Carica dungeon da disco ──────────────────────────────── */
-function loadDef() {
+/* ── Caricamento config ───────────────────────────────────── */
+function loadConfigFromDisk() {
   try {
     if (fs.existsSync(DUNGEON_FILE))
-      return JSON.parse(fs.readFileSync(DUNGEON_FILE, 'utf8'));
+      return normalizeConfig(JSON.parse(fs.readFileSync(DUNGEON_FILE, 'utf8')));
   } catch (e) { console.error('Errore lettura dungeon.json:', e.message); }
-  return null;
+  return defaultConfig();
 }
 
-const rooms = buildRooms(loadDef() || DEFAULT_DEF);
+let config = loadConfigFromDisk();
+
+function activeDungeon() {
+  return config.dungeons.find(d => d.id === config.activeDungeon) || config.dungeons[0];
+}
+
+let rooms = buildRooms(activeDungeon().rooms);
 
 /* ── Stato giocatori ──────────────────────────────────────── */
 const players = {};
@@ -117,12 +169,32 @@ function publicRoomsState() {
       id: n.id, name: n.name, x: n.x, y: n.y, solved: n.solved,
       question: n.riddle.question, options: n.riddle.options
     })),
-    doors: r.doors.map(d => ({ id: d.id, x: d.x, y: d.y, locked: d.locked })),
+    doors:   r.doors.map(d => ({ id: d.id, x: d.x, y: d.y, locked: d.locked })),
+    lights:  r.lights.map(l => ({ x: l.x, y: l.y, radius: l.radius })),
+    objects: r.objects.map(o => ({
+      id: o.id, name: o.name, x: o.x, y: o.y,
+      asset: o.asset || null, image: o.image || null,
+      blocking: o.blocking !== false
+    })),
+    stairs: r.stairs.map(s => ({ id: s.id, x: s.x, y: s.y, label: s.label || '' })),
     chest: r.chest
   }));
 }
 
 function publicPlayers() { return Object.values(players); }
+
+function respawnAllPlayers() {
+  Object.values(players).forEach(p => {
+    p.roomIndex = 0;
+    p.x = rooms[0].spawn.x;
+    p.y = rooms[0].spawn.y;
+  });
+}
+
+function broadcastWorld() {
+  io.emit('roomsUpdate', publicRoomsState());
+  if (Object.keys(players).length) io.emit('state', { players: publicPlayers() });
+}
 
 /* ── Socket.IO ────────────────────────────────────────────── */
 io.on('connection', socket => {
@@ -130,17 +202,51 @@ io.on('connection', socket => {
   socket.on('join', rawName => {
     if (players[socket.id]) return;
     if (Object.keys(players).length >= MAX_PLAYERS) {
-      socket.emit('joinRejected', 'La sessione è piena (4/4). Riprova più tardi.');
+      socket.emit('joinRejected', 'La sessione è piena. Riprova più tardi.');
       return;
     }
+    const name = (rawName || '').toString().trim().slice(0, 24) || 'Avventuriero';
+
+    // Se il DM ha configurato dei personaggi, l'accesso è consentito
+    // solo con un nome corrispondente (case-insensitive)
+    let character = null;
+    const chars = config.characters || [];
+    if (chars.length) {
+      character = chars.find(c => (c.name || '').toLowerCase() === name.toLowerCase());
+      if (!character) {
+        socket.emit('joinRejected', 'Nessun personaggio con questo nome. Chiedi al Dungeon Master di aggiungerti.');
+        return;
+      }
+      const alreadyIn = Object.values(players).some(p => p.name.toLowerCase() === character.name.toLowerCase());
+      if (alreadyIn) {
+        socket.emit('joinRejected', 'Questo personaggio è già in gioco.');
+        return;
+      }
+    }
+
     const usedColors = new Set(Object.values(players).map(p => p.color));
-    const color = PLAYER_COLORS.find(c => !usedColors.has(c)) || PLAYER_COLORS[0];
-    const name  = (rawName || '').toString().trim().slice(0, 16) || 'Avventuriero';
+    const color = (character && character.color) ||
+                  PLAYER_COLORS.find(c => !usedColors.has(c)) || PLAYER_COLORS[0];
+
     players[socket.id] = {
-      id: socket.id, name, color,
+      id: socket.id,
+      name: character ? character.name : name,
+      color,
+      asset: (character && character.asset) || null,
       roomIndex: 0, x: rooms[0].spawn.x, y: rooms[0].spawn.y, dir: 'down'
     };
-    socket.emit('init', { you: socket.id, rooms: publicRoomsState(), players: publicPlayers() });
+
+    socket.emit('init', {
+      you: socket.id,
+      character: character ? {
+        name: character.name,
+        asset: character.asset || null,
+        image: character.image || null,
+        notes: character.notes || ''
+      } : null,
+      rooms: publicRoomsState(),
+      players: publicPlayers()
+    });
     socket.broadcast.emit('playerJoined', players[socket.id]);
   });
 
@@ -148,14 +254,19 @@ io.on('connection', socket => {
     const p = players[socket.id];
     if (!p || !STEPS.some(([a, b]) => a === dx && b === dy)) return;
     const room = rooms[p.roomIndex];
+    if (!room) return;
     const nx = p.x + dx, ny = p.y + dy;
     if (dir) p.dir = dir;
     if (nx < 0 || ny < 0 || nx >= room.cols || ny >= room.rows) return;
     if (room.npcs.some(n => n.x === nx && n.y === ny)) return;
     if (room.chest && room.chest.x === nx && room.chest.y === ny) return;
+    if (room.objects.some(o => o.x === nx && o.y === ny && o.blocking !== false)) return;
+
     const tile = room.grid[ny][nx];
     if (tile === WALL) return;
+    if (tile === WATER) { socket.emit('blocked', "L'acqua è troppo profonda per attraversarla."); return; }
     if (tile === DOOR_LOCKED) { socket.emit('blocked', 'La porta è chiusa a chiave.'); return; }
+
     if (tile === DOOR_OPEN) {
       const door = room.doors.find(d => d.x === nx && d.y === ny);
       if (door && door.toRoom !== undefined && rooms[door.toRoom]) {
@@ -164,6 +275,16 @@ io.on('connection', socket => {
         return;
       }
     }
+
+    if (tile === STAIRS) {
+      const st = room.stairs.find(s => s.x === nx && s.y === ny);
+      if (st && st.toRoom !== undefined && rooms[st.toRoom]) {
+        p.roomIndex = st.toRoom; p.x = st.toX; p.y = st.toY;
+        io.emit('state', { players: publicPlayers() });
+        return;
+      }
+    }
+
     p.x = nx; p.y = ny;
     io.emit('state', { players: publicPlayers() });
   });
@@ -176,8 +297,11 @@ io.on('connection', socket => {
     if (!npc || npc.solved) return;
     if (npc.riddle.correct === index) {
       npc.solved = true;
-      const door = room.doors.find(d => d.id === npc.unlocks);
-      if (door) { door.locked = false; room.grid[door.y][door.x] = DOOR_OPEN; }
+      // la porta sbloccata può stare in qualsiasi stanza
+      rooms.forEach(r => {
+        const door = r.doors.find(d => d.id === npc.unlocks);
+        if (door) { door.locked = false; r.grid[door.y][door.x] = DOOR_OPEN; }
+      });
       io.emit('riddleResult', { npcId, correct: true, solvedBy: p.name });
       io.emit('roomsUpdate', publicRoomsState());
     } else {
@@ -212,20 +336,37 @@ app.post('/api/dm/login', (req, res) => {
 });
 
 app.post('/api/dm/reset', dmAuth, (req, res) => {
-  const newRooms = buildRooms(loadDef() || DEFAULT_DEF);
-  rooms.length = 0;
-  newRooms.forEach(r => rooms.push(r));
-  Object.values(players).forEach(p => {
-    p.roomIndex = 0;
-    p.x = rooms[0].spawn.x;
-    p.y = rooms[0].spawn.y;
-  });
-  io.emit('roomsUpdate', publicRoomsState());
-  if (Object.keys(players).length) io.emit('state', { players: publicPlayers() });
+  rooms = buildRooms(activeDungeon().rooms);
+  respawnAllPlayers();
+  broadcastWorld();
   res.json({ ok: true });
 });
 
-/* Asset upload (multer opzionale – npm install multer) */
+/* Config completa (include risposte corrette: solo per il DM) */
+app.get('/api/dungeon/full', dmAuth, (req, res) => {
+  res.json(config);
+});
+
+app.post('/api/dungeon', dmAuth, (req, res) => {
+  try {
+    const body = req.body;
+    if (!body || !Array.isArray(body.dungeons) || !body.dungeons.length)
+      return res.status(400).json({ error: 'Payload non valido' });
+
+    config = normalizeConfig(body);
+    fs.writeFileSync(DUNGEON_FILE, JSON.stringify(config, null, 2));
+
+    rooms = buildRooms(activeDungeon().rooms);
+    respawnAllPlayers();
+    broadcastWorld();
+    res.json({ ok: true });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+/* Asset upload */
 let uploadFn = null;
 try {
   const multer  = require('multer');
@@ -238,7 +379,7 @@ try {
     storage,
     fileFilter: (req, file, cb) =>
       cb(null, /\.(png|jpg|jpeg|gif|svg|webp)$/i.test(file.originalname)),
-    limits: { fileSize: 10 * 1024 * 1024 }
+    limits: { fileSize: 15 * 1024 * 1024 }
   }).single('file');
 } catch (e) {
   console.warn('multer non installato – upload asset disabilitato. Esegui: npm install');
@@ -246,9 +387,7 @@ try {
 
 app.get('/api/assets', dmAuth, (req, res) => {
   try {
-    const files = fs.readdirSync(ASSETS_DIR)
-      .filter(f => /\.(png|jpg|jpeg|gif|svg|webp)$/i.test(f));
-    res.json(files);
+    res.json(fs.readdirSync(ASSETS_DIR).filter(f => /\.(png|jpg|jpeg|gif|svg|webp)$/i.test(f)));
   } catch (e) { res.json([]); }
 });
 
@@ -264,46 +403,6 @@ app.post('/api/assets', dmAuth, (req, res) => {
 app.delete('/api/assets/:name', dmAuth, (req, res) => {
   try { fs.unlinkSync(path.join(ASSETS_DIR, path.basename(req.params.name))); } catch (e) {}
   res.json({ ok: true });
-});
-
-/* Dungeon config */
-app.get('/api/dungeon/full', dmAuth, (req, res) => {
-  res.json(rooms.map(r => ({
-    name:  r.name,
-    cols:  r.cols,
-    rows:  r.rows,
-    grid:  r.grid.map(row => [...row]),
-    spawn: { ...r.spawn },
-    npcs:  r.npcs.map(n => ({ ...n, riddle: { ...n.riddle, options: [...n.riddle.options] } })),
-    doors: r.doors.map(d => ({ ...d })),
-    chest: r.chest ? { ...r.chest } : null
-  })));
-});
-
-app.post('/api/dungeon', dmAuth, (req, res) => {
-  try {
-    if (!Array.isArray(req.body) || !req.body.length)
-      return res.status(400).json({ error: 'Payload non valido' });
-
-    const newRooms = buildRooms(req.body);
-    rooms.length = 0;
-    newRooms.forEach(r => rooms.push(r));
-
-    fs.writeFileSync(DUNGEON_FILE, JSON.stringify(req.body, null, 2));
-
-    Object.values(players).forEach(p => {
-      p.roomIndex = 0;
-      p.x = rooms[0].spawn.x;
-      p.y = rooms[0].spawn.y;
-    });
-    io.emit('roomsUpdate', publicRoomsState());
-    if (Object.keys(players).length) io.emit('state', { players: publicPlayers() });
-
-    res.json({ ok: true });
-  } catch (e) {
-    console.error(e);
-    res.status(500).json({ error: e.message });
-  }
 });
 
 app.get('/dm', (req, res) =>
