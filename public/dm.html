@@ -870,6 +870,7 @@ function renderProps() {
 <div class="prop-form">
   <p class="prop-type">👤 NPC</p>
   <label>Nome<input id="p-npc-name" value="${esc(data.name)}"></label>
+  <label>Sprite (aspetto sulla mappa)${assetSelect('p-npc-asset', data.asset, true)}</label>
   <label>Indovinello<textarea id="p-npc-q" rows="3">${esc(data.riddle.question)}</textarea></label>
   ${[0,1,2,3].map(i => `<label>${'ABCD'[i]}<input id="p-opt-${i}" value="${esc(data.riddle.options[i] || '')}"></label>`).join('')}
   <label>Risposta corretta
@@ -1011,6 +1012,7 @@ function renderProps() {
 function updateNpc() {
   const n = S.selObj?.data; if (S.selObj?.type !== 'npc') return;
   n.name = document.getElementById('p-npc-name').value.trim() || 'NPC';
+  n.asset = document.getElementById('p-npc-asset').value;
   n.riddle.question = document.getElementById('p-npc-q').value;
   n.riddle.options  = [0,1,2,3].map(i => document.getElementById(`p-opt-${i}`).value);
   n.riddle.correct  = parseInt(document.getElementById('p-correct').value);

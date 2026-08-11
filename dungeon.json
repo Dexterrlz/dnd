@@ -159,6 +159,7 @@
               "x": 6,
               "y": 4,
               "unlocks": "d0",
+              "asset": "skeleton1_1.png",
               "riddle": {
                 "question": "Non ho voce, eppure ti seguo. Non ho corpo, eppure mi vedi. Quando la luce cresce io mi allungo, quando la luce sparisce io scompaio. Cosa sono?",
                 "options": [
@@ -177,6 +178,7 @@
               "x": 10,
               "y": 2,
               "unlocks": "",
+              "asset": "vampire_1.png",
               "riddle": {
                 "question": "Inserisci qui l'indovinello...",
                 "options": [
@@ -228,7 +230,7 @@
               "name": "Oggetto",
               "x": 4,
               "y": 7,
-              "asset": "",
+              "asset": "keybronze_1.png",
               "image": "",
               "blocking": true
             }
@@ -374,6 +376,7 @@
               "x": 6,
               "y": 3,
               "unlocks": "d1",
+              "asset": "skull_1.png",
               "riddle": {
                 "question": "Ho città ma nessuna casa, ho montagne ma nessuna roccia, ho fiumi ma non una goccia d'acqua. Cosa sono?",
                 "options": [
@@ -938,11 +941,12 @@
   ],
   "characters": [
     {
-      "name": "Nuovo Eroe",
+      "name": "Aedir",
       "color": "",
       "asset": "",
       "image": "",
-      "notes": ""
+      "notes": "",
+      "darkvision": false
     },
     {
       "name": "Brigantaro",

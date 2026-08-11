@@ -192,7 +192,7 @@ function publicRoomsState() {
   return rooms.map(r => ({
     name: r.name, cols: r.cols, rows: r.rows, grid: r.grid,
     npcs: r.npcs.map(n => ({
-      id: n.id, name: n.name, x: n.x, y: n.y, solved: n.solved,
+      id: n.id, name: n.name, x: n.x, y: n.y, solved: n.solved, asset: n.asset || null,
       question: n.riddle.question, options: n.riddle.options
     })),
     doors:   r.doors.map(d => ({ id: d.id, x: d.x, y: d.y, locked: d.locked })),

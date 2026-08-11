@@ -22,14 +22,29 @@ il suo enigma e una porta con `unlocks` che punta all'id dell'NPC giusto.
 Ricordati di aggiornare la stessa struttura (nomi, riddle) se in futuro
 vuoi tenerla sincronizzata con eventuali versioni single-player.
 
-## Assets del pacchetto Pixel_Poem
+## Assets del pacchetto "2D Pixel Dungeon Asset Pack"
 
-Come nella versione single-player, il gioco disegna sprite segnaposto a
-canvas: funziona subito senza file esterni. Per usare i PNG veri del
-pacchetto, la strada piu' pulita e' aggiungere una cartella
-`public/assets/` con i file e sostituire le funzioni `drawFloor`,
-`drawWall`, `drawDoor`, `drawPlayer`, `drawNpc`, `drawChest` in
-`public/index.html` con `ctx.drawImage(...)` sulle immagini caricate.
+`public/assets/` contiene gli sprite ritagliati dal pacchetto (tile di
+pavimento/muro/porta/scale, bauli, monete, pozioni, chiavi, torce e gli
+idle di preti/scheletri/vampiro/teschio). Il client li carica e li
+disegna con `ctx.drawImage(...)`; se un'immagine non e' ancora in cache
+o un `asset` non e' impostato, il gioco torna alle forme disegnate a
+canvas usate in origine, quindi non si rompe mai nulla.
+
+Convenzioni:
+- Gli sprite animati seguono lo schema `nome_1.png` ... `nome_4.png`
+  (vedi `getAnimImg` in `public/index.html`); il valore da assegnare a
+  un `asset` e' sempre il file `_1.png`.
+- I giocatori e gli NPC senza un `asset` esplicito ricevono comunque
+  uno sprite di default (preti per i giocatori, mostri per gli NPC),
+  scelto in modo stabile in base al loro id.
+- Il pannello DM (`/dm`) permette di assegnare uno sprite diverso a
+  oggetti, personaggi e NPC dal menu a tendina "Asset"; per caricarne
+  di nuovi usa la sezione Asset del pannello o copia altri file in
+  `public/assets/`.
+- Lo script `scripts/import-assets.ps1` rigenera `public/assets/` a
+  partire dalla cartella sorgente `2D Pixel Dungeon Asset Pack/` (utile
+  se il pacchetto viene aggiornato).
 
 ## Eseguire in locale
 

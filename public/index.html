@@ -184,6 +184,25 @@
     return null;
   }
 
+  // Gli sprite animati seguono la convenzione "nome_1.png".."nome_4.png";
+  // se il nome non termina con _1.png viene trattato come immagine statica.
+  function getAnimImg(name, t, fps){
+    if(!name) return null;
+    const m = /^(.*)_1\.png$/i.exec(name);
+    if(!m) return getImg(name);
+    const frame = 1 + Math.floor(t / (1000 / (fps || 6))) % 4;
+    return getImg(m[1] + '_' + frame + '.png') || getImg(name);
+  }
+
+  const DEFAULT_PLAYER_SPRITES = ['priest1_1.png', 'priest2_1.png', 'priest3_1.png'];
+  const DEFAULT_NPC_SPRITES = ['skeleton1_1.png', 'skeleton2_1.png', 'vampire_1.png', 'skull_1.png'];
+  function hashPick(list, key){
+    let h = 0;
+    key = String(key || '');
+    for(let i=0; i<key.length; i++) h = (h*31 + key.charCodeAt(i)) >>> 0;
+    return list[h % list.length];
+  }
+
   /* ---------- JOIN SCREEN ---------- */
   const overlay2 = document.getElementById('overlay2');
   const nameInput = document.getElementById('nameInput');
@@ -314,6 +333,8 @@
 
   /* ---------- DISEGNO TILE ---------- */
   function drawFloor(px, py){
+    const img = getImg('tile_floor.png');
+    if(img){ ctx.drawImage(img, px, py, TILE, TILE); return; }
     ctx.fillStyle = '#59503f'; ctx.fillRect(px, py, TILE, TILE);
     ctx.fillStyle = 'rgba(0,0,0,0.10)';
     const seed = (px*7 + py*13) % 5;
@@ -324,7 +345,28 @@
     ctx.strokeRect(px+.5, py+.5, TILE-1, TILE-1);
   }
 
-  function drawWall(px, py){
+  // Vero se la cella (x,y) NON e' un muro (quindi "apre" verso pavimento/porta/ecc).
+  // Fuori mappa viene trattato come muro, cosi' i bordi della stanza restano chiusi.
+  function isOpen(room, x, y){
+    if(x<0 || y<0 || x>=room.cols || y>=room.rows) return false;
+    return room.grid[y][x] !== WALL;
+  }
+
+  // Sceglie il pezzo di tileset giusto in base a quali lati confinano con
+  // pavimento: bordo superiore/inferiore/laterale della stanza, o angolo.
+  function wallTileName(room, x, y){
+    const n = isOpen(room, x, y-1), s = isOpen(room, x, y+1),
+          e = isOpen(room, x+1, y), w = isOpen(room, x-1, y);
+    if(n && e && !s && !w) return 'tile_wall_corner_bl.png';
+    if(n && w && !s && !e) return 'tile_wall_corner_br.png';
+    if(s) return 'tile_wall_top.png';
+    if(n) return 'tile_wall_bottom.png';
+    return 'tile_wall.png';
+  }
+
+  function drawWall(px, py, room, x, y){
+    const img = (room ? getImg(wallTileName(room, x, y)) : null) || getImg('tile_wall.png');
+    if(img){ ctx.drawImage(img, px, py, TILE, TILE); return; }
     ctx.fillStyle = '#2c241d'; ctx.fillRect(px, py, TILE, TILE);
     ctx.fillStyle = '#382d22'; ctx.fillRect(px, py, TILE, 6);
     ctx.strokeStyle = '#1b1712'; ctx.lineWidth = 1;
@@ -367,11 +409,15 @@
 
   function drawStairs(px, py){
     drawFloor(px, py);
-    ctx.fillStyle = '#8a7a5a';
-    const steps = 4;
-    for(let i=0;i<steps;i++){
-      const h = (TILE-10)/steps;
-      ctx.fillRect(px+5+i*3, py+5+i*h, TILE-10-i*6, h-1);
+    const img = getImg('tile_stairs.png');
+    if(img){ ctx.drawImage(img, px, py, TILE, TILE); }
+    else {
+      ctx.fillStyle = '#8a7a5a';
+      const steps = 4;
+      for(let i=0;i<steps;i++){
+        const h = (TILE-10)/steps;
+        ctx.fillRect(px+5+i*3, py+5+i*h, TILE-10-i*6, h-1);
+      }
     }
     ctx.fillStyle = '#e0a458'; ctx.font = 'bold 11px monospace';
     ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
@@ -379,8 +425,12 @@
   }
 
   function drawDoor(px, py, locked){
-    ctx.fillStyle = '#59503f'; ctx.fillRect(px, py, TILE, TILE);
-    ctx.fillStyle = '#6b4226'; ctx.fillRect(px+4, py+3, TILE-8, TILE-6);
+    const img = getImg('tile_door.png');
+    if(img){ ctx.drawImage(img, px, py, TILE, TILE); }
+    else {
+      ctx.fillStyle = '#59503f'; ctx.fillRect(px, py, TILE, TILE);
+      ctx.fillStyle = '#6b4226'; ctx.fillRect(px+4, py+3, TILE-8, TILE-6);
+    }
     if(locked){
       ctx.fillStyle = '#4a2c16'; ctx.fillRect(px+8, py+7, TILE-16, TILE-14);
       ctx.fillStyle = '#caa063';
@@ -399,7 +449,7 @@
   }
 
   function drawObject(px, py, obj, t){
-    const img = getImg(obj.asset);
+    const img = getAnimImg(obj.asset, t);
     if(img){
       ctx.drawImage(img, px+2, py+2, TILE-4, TILE-4);
     } else {
@@ -422,15 +472,24 @@
   function drawNpc(px, py, npc, t){
     const bob = Math.sin(t/280 + (npc.x+npc.y)) * 2.5;
     const cx = px+TILE/2, cy = py+TILE/2+bob;
-    ctx.fillStyle = npc.solved ? '#7a6a8a' : '#8a5aa0';
-    ctx.beginPath();
-    ctx.moveTo(cx-11, cy+14); ctx.quadraticCurveTo(cx, cy-2, cx+11, cy+14);
-    ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#e8d3b0';
-    ctx.beginPath(); ctx.arc(cx, cy-8, 8, 0, Math.PI*2); ctx.fill();
-    ctx.fillStyle = '#2a2018';
-    ctx.beginPath(); ctx.arc(cx-3, cy-8, 1.3, 0, Math.PI*2); ctx.fill();
-    ctx.beginPath(); ctx.arc(cx+3, cy-8, 1.3, 0, Math.PI*2); ctx.fill();
+    const spriteName = npc.asset || hashPick(DEFAULT_NPC_SPRITES, npc.id);
+    const sprite = getAnimImg(spriteName, t);
+    if(sprite){
+      ctx.save();
+      if(npc.solved) ctx.globalAlpha = 0.75;
+      ctx.drawImage(sprite, px+3, py+3+bob, TILE-6, TILE-6);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = npc.solved ? '#7a6a8a' : '#8a5aa0';
+      ctx.beginPath();
+      ctx.moveTo(cx-11, cy+14); ctx.quadraticCurveTo(cx, cy-2, cx+11, cy+14);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#e8d3b0';
+      ctx.beginPath(); ctx.arc(cx, cy-8, 8, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#2a2018';
+      ctx.beginPath(); ctx.arc(cx-3, cy-8, 1.3, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx+3, cy-8, 1.3, 0, Math.PI*2); ctx.fill();
+    }
     const ix = px+TILE/2, iy = py-6+Math.sin(t/280)*2;
     if(npc.solved){
       ctx.strokeStyle = '#7fd68a'; ctx.lineWidth = 2.4;
@@ -442,7 +501,8 @@
   }
 
   function drawPlayer(px, py, player, t, isMe){
-    const sprite = getImg(player.asset);
+    const spriteName = player.asset || hashPick(DEFAULT_PLAYER_SPRITES, player.id || player.name);
+    const sprite = getAnimImg(spriteName, t);
     if(sprite){
       const bob = Math.sin(t/500 + px) * 1.5;
       ctx.drawImage(sprite, px+3, py+3+bob, TILE-6, TILE-6);
@@ -473,6 +533,11 @@
     const glow = 0.15 + Math.abs(Math.sin(t/500))*0.15;
     ctx.fillStyle = 'rgba(212,175,55,'+glow+')';
     ctx.beginPath(); ctx.arc(px+TILE/2, py+TILE/2, TILE*0.62, 0, Math.PI*2); ctx.fill();
+    const sprite = getAnimImg('chest_1.png', t, 3);
+    if(sprite){
+      ctx.drawImage(sprite, px+4, py+4, TILE-8, TILE-8);
+      return;
+    }
     ctx.fillStyle = '#5a3a1e'; ctx.fillRect(px+8, py+18, TILE-16, TILE-24);
     ctx.fillStyle = '#8a5a2e';
     ctx.beginPath(); ctx.ellipse(px+TILE/2, py+18, TILE/2-8, 8, 0, Math.PI, 0); ctx.fill();
@@ -505,7 +570,7 @@
         for(let x=0; x<room.cols; x++){
           const px = x*TILE, py = y*TILE;
           const tile = room.grid[y][x];
-          if(tile===WALL) drawWall(px, py);
+          if(tile===WALL) drawWall(px, py, room, x, y);
           else if(tile===WATER) drawWater(px, py, t);
           else if(tile===RAMP) drawRamp(px, py);
           else if(tile===STAIRS) drawStairs(px, py);
