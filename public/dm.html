@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DM Back Office — Dungeon degli Enigmi</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:     #100c09;
+  --panel:  #1c1611;
+  --border: #6b4226;
+  --text:   #f2e9d8;
+  --muted:  #9a8a6a;
+  --amber:  #e0a458;
+  --teal:   #4fd1c5;
+  --danger: #c1503f;
+  --ok:     #7fd68a;
+  --sw:     210px;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: 'VT323', monospace; font-size: 17px;
+  display: flex; flex-direction: column;
+}
+
+/* ── scrollbar ── */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+/* ── AUTH ── */
+#auth-overlay {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(8,6,4,.96);
+  display: flex; align-items: center; justify-content: center;
+}
+.auth-box {
+  background: linear-gradient(180deg,#241a12,#1a130d);
+  border: 3px solid var(--border); border-radius: 10px;
+  padding: 32px 28px; width: 100%; max-width: 360px; text-align: center;
+}
+.auth-icon { font-size: 40px; margin-bottom: 10px; }
+.auth-box h1 {
+  font-family: 'Press Start 2P', monospace; font-size: 12px;
+  color: var(--amber); margin-bottom: 6px; line-height: 1.6;
+}
+.auth-box p { color: var(--muted); margin-bottom: 18px; }
+.auth-box input {
+  width: 100%; background: #2a2118; border: 2px solid #4a3c2c;
+  color: var(--text); font-family: 'VT323', monospace; font-size: 20px;
+  padding: 8px 12px; border-radius: 5px; margin-bottom: 10px;
+}
+.auth-box input:focus { outline: none; border-color: var(--amber); }
+.auth-box button {
+  width: 100%; background: var(--teal); color: #04342c; border: none;
+  font-family: 'VT323', monospace; font-size: 20px; padding: 10px;
+  border-radius: 5px; cursor: pointer; font-weight: bold;
+}
+.auth-box button:hover { opacity: .9; }
+.err-msg { color: var(--danger); min-height: 20px; margin-top: 8px; font-size: 15px; }
+
+/* ── HEADER ── */
+header {
+  background: var(--panel); border-bottom: 2px solid var(--border);
+  padding: 8px 14px; display: flex; align-items: center; gap: 12px;
+  flex-shrink: 0; height: 46px;
+}
+.logo {
+  font-family: 'Press Start 2P', monospace; font-size: 9px;
+  color: var(--amber); flex: 1; white-space: nowrap;
+}
+#status-msg {
+  font-size: 15px; opacity: 0; transition: opacity .3s;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px;
+}
+#status-msg.ok  { color: var(--ok); }
+#status-msg.err { color: var(--danger); }
+.header-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.hbtn {
+  font-family: 'VT323', monospace; font-size: 16px;
+  padding: 4px 10px; border-radius: 4px; cursor: pointer;
+  background: var(--bg); color: var(--text); border: 1px solid var(--border);
+  text-decoration: none; white-space: nowrap;
+}
+.hbtn:hover { border-color: var(--amber); color: var(--amber); }
+#save-btn { background: var(--border); }
+#save-btn:hover { background: #7d4d2c; }
+#save-btn:disabled { opacity: .5; cursor: default; }
+
+/* ── WORKSPACE ── */
+.workspace { display: flex; flex: 1; overflow: hidden; }
+
+/* ── SIDEBARS ── */
+.sidebar {
+  width: var(--sw); flex-shrink: 0;
+  background: var(--panel); border-right: 2px solid var(--border);
+  display: flex; flex-direction: column; overflow-y: auto;
+}
+.sidebar-right { border-right: none; border-left: 2px solid var(--border); }
+
+section {
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(107,66,38,.35);
+  flex-shrink: 0;
+}
+h3 {
+  font-family: 'Press Start 2P', monospace; font-size: 7px;
+  color: var(--amber); margin-bottom: 9px; letter-spacing: .5px;
+  text-transform: uppercase;
+}
+
+/* ── ROOMS LIST ── */
+#rooms-list { list-style: none; margin-bottom: 8px; }
+.room-item {
+  padding: 5px 8px; cursor: pointer; border-radius: 3px;
+  font-size: 15px; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; color: var(--muted);
+}
+.room-item:hover { background: rgba(107,66,38,.3); color: var(--text); }
+.room-item.active { background: rgba(107,66,38,.55); color: var(--amber); }
+
+/* ── FORM INPUTS ── */
+label {
+  display: flex; flex-direction: column; gap: 3px;
+  font-size: 14px; color: var(--muted); margin-bottom: 7px;
+}
+input[type=text], input[type=number], select, textarea {
+  background: #2a2118; border: 1px solid #4a3c2c;
+  color: var(--text); font-family: 'VT323', monospace; font-size: 16px;
+  padding: 5px 8px; border-radius: 4px; width: 100%;
+}
+input[type=text]:focus, input[type=number]:focus, select:focus, textarea:focus {
+  outline: none; border-color: var(--amber);
+}
+input[type=checkbox] { width: auto; margin-right: 6px; cursor: pointer; }
+textarea { resize: vertical; min-height: 60px; }
+.row2 { display: flex; gap: 6px; }
+.row2 label { flex: 1; }
+
+/* ── BUTTONS ── */
+.btn-full {
+  width: 100%; font-family: 'VT323', monospace; font-size: 16px;
+  padding: 6px; border-radius: 4px; cursor: pointer;
+  background: var(--bg); border: 1px solid var(--border); color: var(--text);
+  margin-top: 4px;
+}
+.btn-full:hover { border-color: var(--amber); color: var(--amber); }
+.btn-danger { border-color: var(--danger) !important; color: var(--danger) !important; }
+.btn-danger:hover { background: rgba(193,80,63,.15) !important; }
+.btn-sm {
+  font-family: 'VT323', monospace; font-size: 15px;
+  padding: 3px 8px; border-radius: 3px; cursor: pointer;
+  background: var(--bg); border: 1px solid var(--border); color: var(--text);
+}
+.btn-sm:hover { border-color: var(--amber); }
+
+/* ── TOOLBAR ── */
+#toolbar { display: flex; flex-direction: column; gap: 4px; }
+.tool-btn {
+  font-family: 'VT323', monospace; font-size: 15px;
+  padding: 5px 8px; border-radius: 4px; cursor: pointer;
+  background: var(--bg); border: 1px solid #3a2c1c; color: var(--muted);
+  text-align: left; transition: all .1s;
+}
+.tool-btn:hover { border-color: var(--border); color: var(--text); }
+.tool-btn.active { background: rgba(107,66,38,.5); border-color: var(--amber); color: var(--amber); }
+
+/* ── EDITOR AREA ── */
+.editor-area {
+  flex: 1; display: flex; flex-direction: column;
+  overflow: hidden; min-width: 0;
+}
+.editor-bar {
+  background: var(--panel); border-bottom: 1px solid var(--border);
+  padding: 6px 12px; display: flex; align-items: center; gap: 14px;
+  flex-shrink: 0; font-size: 15px;
+}
+#room-label { color: var(--amber); font-weight: bold; flex: 1; }
+#cursor-info { color: var(--muted); white-space: nowrap; font-size: 14px; }
+.zoom-controls { display: flex; align-items: center; gap: 6px; }
+.zoom-controls button {
+  width: 22px; height: 22px; font-size: 16px; line-height: 1;
+  background: var(--bg); border: 1px solid var(--border);
+  color: var(--text); border-radius: 3px; cursor: pointer; padding: 0;
+}
+.zoom-controls button:hover { border-color: var(--amber); }
+#zoom-label { font-size: 13px; color: var(--muted); min-width: 38px; text-align: center; }
+
+#canvas-wrap {
+  flex: 1; overflow: auto; padding: 20px;
+  display: flex; align-items: flex-start; justify-content: flex-start;
+}
+#editor-canvas { cursor: crosshair; display: block; }
+.editor-hint {
+  padding: 6px 12px; font-size: 13px; color: var(--muted);
+  border-top: 1px solid rgba(107,66,38,.3); flex-shrink: 0;
+}
+.editor-hint kbd {
+  background: #2a221a; border: 1px solid #4a3c2c;
+  border-radius: 3px; padding: 0 5px; font-family: monospace;
+  color: var(--text); font-size: 12px;
+}
+
+/* ── PROPERTIES ── */
+.prop-form { display: flex; flex-direction: column; gap: 0; }
+.prop-type {
+  font-size: 16px; color: var(--amber); margin-bottom: 8px; font-weight: bold;
+}
+.prop-actions { display: flex; gap: 6px; margin-top: 6px; }
+.prop-actions button {
+  flex: 1; font-family: 'VT323', monospace; font-size: 15px;
+  padding: 5px; border-radius: 4px; cursor: pointer;
+  background: var(--bg); border: 1px solid var(--border); color: var(--text);
+}
+.prop-actions button:hover { border-color: var(--amber); }
+.prop-actions button.btn-danger { border-color: var(--danger); color: var(--danger); }
+.prop-actions button.btn-danger:hover { background: rgba(193,80,63,.15); }
+.muted { color: var(--muted); font-size: 14px; }
+p.muted { padding: 4px 0; }
+
+/* ── ASSETS ── */
+#drop-zone {
+  border: 2px dashed #4a3c2c; border-radius: 6px;
+  padding: 12px; text-align: center; color: var(--muted);
+  font-size: 14px; cursor: pointer; transition: border-color .15s;
+  display: flex; flex-direction: column; gap: 7px; align-items: center;
+}
+#drop-zone.drag-over { border-color: var(--amber); color: var(--text); }
+#assets-grid {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 6px; margin-top: 8px;
+}
+.asset-item {
+  position: relative; background: #2a2118; border: 1px solid #3a2c1c;
+  border-radius: 4px; overflow: hidden; cursor: pointer;
+  aspect-ratio: 1;
+}
+.asset-item:hover { border-color: var(--amber); }
+.asset-item img {
+  width: 100%; height: 100%; object-fit: contain;
+  image-rendering: pixelated;
+}
+.asset-name {
+  position: absolute; bottom: 0; left: 0; right: 0;
+  background: rgba(10,8,6,.8); font-size: 10px; padding: 2px 4px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text);
+}
+.asset-del {
+  position: absolute; top: 2px; right: 2px;
+  background: rgba(193,80,63,.8); border: none; color: #fff;
+  font-size: 11px; width: 16px; height: 16px; border-radius: 2px;
+  cursor: pointer; display: none; padding: 0; line-height: 16px; text-align: center;
+}
+.asset-item:hover .asset-del { display: block; }
+</style>
+</head>
+<body>
+
+<!-- ─── AUTH ─────────────────────────────────────────────── -->
+<div id="auth-overlay">
+  <div class="auth-box">
+    <div class="auth-icon">🏰</div>
+    <h1>DM BACK OFFICE</h1>
+    <p>Dungeon degli Enigmi</p>
+    <input id="pw-input" type="password" placeholder="Password Dungeon Master" autocomplete="off">
+    <button id="pw-btn">Accedi</button>
+    <p id="pw-err" class="err-msg"></p>
+  </div>
+</div>
+
+<!-- ─── APP ──────────────────────────────────────────────── -->
+<div id="app" hidden>
+
+  <header>
+    <span class="logo">🏰 DM BACK OFFICE</span>
+    <div id="status-msg"></div>
+    <div class="header-actions">
+      <button id="reset-btn" class="hbtn" title="Resetta sessione: NPC e porte tornano allo stato iniziale">↺ Reset</button>
+      <button id="save-btn" class="hbtn">💾 Salva Dungeon</button>
+      <a href="/" target="_blank" class="hbtn">🎮 Gioco</a>
+    </div>
+  </header>
+
+  <div class="workspace">
+
+    <!-- Sidebar sinistra -->
+    <aside class="sidebar">
+
+      <section>
+        <h3>Stanze</h3>
+        <ul id="rooms-list"></ul>
+        <button id="add-room-btn" class="btn-full">+ Aggiungi Stanza</button>
+      </section>
+
+      <section>
+        <h3>Configura Stanza</h3>
+        <label>Nome
+          <input id="cfg-name" type="text" maxlength="40">
+        </label>
+        <div class="row2">
+          <label>Colonne<input id="cfg-cols" type="number" min="4" max="30"></label>
+          <label>Righe<input id="cfg-rows" type="number" min="4" max="20"></label>
+        </div>
+        <button id="apply-cfg-btn" class="btn-full">Applica</button>
+        <button id="del-room-btn" class="btn-full btn-danger">Elimina Stanza</button>
+      </section>
+
+      <section>
+        <h3>Strumenti</h3>
+        <div id="toolbar">
+          <button class="tool-btn" data-tool="select">↖ Seleziona</button>
+          <button class="tool-btn" data-tool="wall">█ Muro</button>
+          <button class="tool-btn" data-tool="floor">· Pavimento</button>
+          <button class="tool-btn" data-tool="door_locked">🔒 Porta chiusa</button>
+          <button class="tool-btn" data-tool="door_open">🚪 Porta aperta</button>
+          <button class="tool-btn" data-tool="npc">👤 NPC</button>
+          <button class="tool-btn" data-tool="chest">💰 Tesoro</button>
+          <button class="tool-btn" data-tool="spawn">⭐ Spawn</button>
+          <button class="tool-btn" data-tool="erase">✖ Cancella</button>
+        </div>
+      </section>
+
+    </aside>
+
+    <!-- Editor canvas -->
+    <main class="editor-area">
+      <div class="editor-bar">
+        <span id="room-label">—</span>
+        <span id="cursor-info">x:— y:—</span>
+        <div class="zoom-controls">
+          <button id="zoom-out">−</button>
+          <span id="zoom-label">100%</span>
+          <button id="zoom-in">+</button>
+        </div>
+      </div>
+      <div id="canvas-wrap">
+        <canvas id="editor-canvas"></canvas>
+      </div>
+      <p class="editor-hint">
+        <kbd>Click + trascina</kbd> disegna ·
+        <kbd>Tasto destro</kbd> seleziona e mostra proprietà ·
+        strumento <kbd>NPC / Porta</kbd> apre il pannello di configurazione
+      </p>
+    </main>
+
+    <!-- Sidebar destra -->
+    <aside class="sidebar sidebar-right">
+
+      <section id="props-section">
+        <h3>Proprietà</h3>
+        <div id="props-content">
+          <p class="muted">Seleziona una cella con tasto destro o usa lo strumento Seleziona.</p>
+        </div>
+      </section>
+
+      <section id="assets-section">
+        <h3>Asset</h3>
+        <div id="drop-zone">
+          <span>Trascina PNG / JPG / SVG qui</span>
+          <input id="file-input" type="file"
+            accept=".png,.jpg,.jpeg,.gif,.svg,.webp" multiple hidden>
+          <button class="btn-sm"
+            onclick="document.getElementById('file-input').click()">Scegli file</button>
+        </div>
+        <div id="assets-grid"></div>
+      </section>
+
+    </aside>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+/* ─── Costanti canvas ─────────────────────────────────────── */
+const TS = 40; // tile size in pixel
+
+const TILE_CLR = {
+  0: '#59503f', // floor
+  1: '#2c241d', // wall
+  2: '#5a2e0e', // door locked
+  3: '#7a4c20'  // door open
+};
+
+/* ─── Stato ───────────────────────────────────────────────── */
+const S = {
+  token:     null,
+  rooms:     [],
+  roomIdx:   0,
+  tool:      'wall',
+  zoom:      1,
+  hoverCell: null,
+  selCell:   null,
+  selObj:    null,
+  dragging:  false,
+  lastPainted: null // evita di ridipingere la stessa cella durante drag
+};
+
+function room() { return S.rooms[S.roomIdx]; }
+
+/* ─── API ─────────────────────────────────────────────────── */
+const API = {
+  h() { return { 'Content-Type': 'application/json', 'x-dm-token': S.token }; },
+
+  async call(url, opts = {}) {
+    const r = await fetch(url, { headers: this.h(), ...opts });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    return r.json();
+  },
+
+  login: (pw) =>
+    fetch('/api/dm/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw }) })
+      .then(r => r.ok ? r.json() : r.json().then(d => { throw new Error(d.error); })),
+
+  loadDungeon() { return this.call('/api/dungeon/full'); },
+  saveDungeon(d) { return this.call('/api/dungeon', { method: 'POST', body: JSON.stringify(d) }); },
+  reset()        { return this.call('/api/dm/reset',  { method: 'POST', body: '{}' }); },
+  getAssets()    { return this.call('/api/assets'); },
+  deleteAsset(n) { return this.call('/api/assets/' + encodeURIComponent(n), { method: 'DELETE' }); },
+
+  async uploadAsset(file) {
+    const fd = new FormData();
+    fd.append('file', file);
+    const r = await fetch('/api/assets', { method: 'POST', headers: { 'x-dm-token': S.token }, body: fd });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    return r.json();
+  }
+};
+
+/* ─── Canvas ──────────────────────────────────────────────── */
+const canvas = document.getElementById('editor-canvas');
+const ctx    = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+function renderCanvas() {
+  const r = room();
+  if (!r) return;
+
+  canvas.width  = r.cols * TS;
+  canvas.height = r.rows * TS;
+  applyZoom();
+
+  for (let y = 0; y < r.rows; y++)
+    for (let x = 0; x < r.cols; x++)
+      drawTile(x, y, r.grid[y][x]);
+
+  if (r.spawn) drawSpawnMarker(r.spawn.x, r.spawn.y);
+  if (r.chest) drawChestMarker(r.chest.x, r.chest.y);
+  r.npcs.forEach(n  => drawNpcMarker(n));
+  r.doors.forEach(d => drawDoorLabel(d));
+
+  if (S.hoverCell) {
+    ctx.fillStyle = 'rgba(255,255,255,0.07)';
+    ctx.fillRect(S.hoverCell.x * TS, S.hoverCell.y * TS, TS, TS);
+  }
+  if (S.selCell) {
+    ctx.strokeStyle = '#e0a458';
+    ctx.lineWidth   = 2;
+    ctx.strokeRect(S.selCell.x * TS + 1, S.selCell.y * TS + 1, TS - 2, TS - 2);
+  }
+}
+
+function drawTile(x, y, tile) {
+  const px = x * TS, py = y * TS;
+  ctx.fillStyle = TILE_CLR[tile] ?? TILE_CLR[0];
+  ctx.fillRect(px, py, TS, TS);
+
+  if (tile === 1) { // muro: cornicetta superiore
+    ctx.fillStyle = '#382d22';
+    ctx.fillRect(px, py, TS, 5);
+  }
+  if (tile === 2) { // porta chiusa: pannello scuro + lucchetto
+    ctx.fillStyle = '#3e1e06';
+    ctx.fillRect(px + 5, py + 4, TS - 10, TS - 8);
+    ctx.fillStyle = '#e0a458';
+    ctx.beginPath();
+    ctx.arc(px + TS/2, py + TS/2 - 3, 4, Math.PI, 0);
+    ctx.fill();
+    ctx.fillRect(px + TS/2 - 5, py + TS/2 - 3, 10, 8);
+  }
+  if (tile === 3) { // porta aperta: passaggio buio
+    ctx.fillStyle = '#1a130a';
+    ctx.fillRect(px + 7, py + 3, TS - 14, TS - 4);
+    ctx.fillStyle = '#8a5a2e';
+    ctx.fillRect(px + 2, py + 3, 5, TS - 3);
+    ctx.fillRect(px + TS - 7, py + 3, 5, TS - 3);
+  }
+
+  ctx.strokeStyle = 'rgba(0,0,0,0.28)';
+  ctx.lineWidth = 0.5;
+  ctx.strokeRect(px + .25, py + .25, TS - .5, TS - .5);
+}
+
+function drawNpcMarker(npc) {
+  const cx = npc.x * TS + TS/2, cy = npc.y * TS + TS/2;
+  ctx.fillStyle = 'rgba(138,90,160,0.88)';
+  ctx.beginPath(); ctx.arc(cx, cy, TS/2 - 3, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('NPC', cx, cy);
+  ctx.font = '9px monospace';
+  ctx.fillStyle = '#e8d3b0';
+  ctx.textBaseline = 'top';
+  ctx.fillText(npc.name.slice(0, 12), cx, npc.y * TS + 2);
+}
+
+function drawChestMarker(x, y) {
+  const px = x * TS, py = y * TS;
+  ctx.fillStyle = 'rgba(212,175,55,0.7)';
+  ctx.fillRect(px + 6, py + 10, TS - 12, TS - 16);
+  ctx.fillStyle = '#fff';
+  ctx.font = '16px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('💰', px + TS/2, py + TS/2);
+}
+
+function drawSpawnMarker(x, y) {
+  const cx = x * TS + TS/2, cy = y * TS + TS/2;
+  ctx.fillStyle = 'rgba(79,209,197,0.72)';
+  ctx.beginPath(); ctx.arc(cx, cy, TS/2 - 5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('★', cx, cy);
+}
+
+function drawDoorLabel(door) {
+  const px = door.x * TS, py = door.y * TS;
+  ctx.fillStyle = '#e0a458';
+  ctx.font = '9px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  ctx.fillText(`→${door.toRoom ?? '?'}`, px + TS/2, py + TS - 2);
+}
+
+function applyZoom() {
+  const r = room(); if (!r) return;
+  canvas.style.width  = r.cols * TS * S.zoom + 'px';
+  canvas.style.height = r.rows * TS * S.zoom + 'px';
+}
+
+/* ─── Mouse ───────────────────────────────────────────────── */
+function getCellAt(e) {
+  const r = room(); if (!r) return null;
+  const rect = canvas.getBoundingClientRect();
+  const x = Math.floor((e.clientX - rect.left) / (TS * S.zoom));
+  const y = Math.floor((e.clientY - rect.top)  / (TS * S.zoom));
+  return (x >= 0 && y >= 0 && x < r.cols && y < r.rows) ? { x, y } : null;
+}
+
+canvas.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  const cell = getCellAt(e);
+  if (cell) selectCell(cell.x, cell.y);
+});
+
+canvas.addEventListener('mousedown', e => {
+  if (e.button !== 0) return;
+  const cell = getCellAt(e);
+  if (!cell) return;
+  S.dragging = true;
+  S.lastPainted = null;
+  applyTool(cell.x, cell.y);
+});
+
+canvas.addEventListener('mousemove', e => {
+  const cell = getCellAt(e);
+  S.hoverCell = cell;
+  if (cell) document.getElementById('cursor-info').textContent = `x:${cell.x} y:${cell.y}`;
+  else      document.getElementById('cursor-info').textContent = 'x:— y:—';
+
+  if (S.dragging && cell) {
+    const key = cell.x + ',' + cell.y;
+    if (key !== S.lastPainted && ['wall','floor','erase'].includes(S.tool)) {
+      S.lastPainted = key;
+      applyTool(cell.x, cell.y);
+    }
+  }
+  renderCanvas();
+});
+
+canvas.addEventListener('mouseup',   () => { S.dragging = false; });
+canvas.addEventListener('mouseleave',() => { S.hoverCell = null; S.dragging = false; renderCanvas(); });
+
+/* ─── Strumento ───────────────────────────────────────────── */
+function applyTool(x, y) {
+  const r = room(); if (!r) return;
+
+  switch (S.tool) {
+    case 'select':
+      selectCell(x, y);
+      return;
+
+    case 'wall':
+      removeSpecialAt(r, x, y);
+      r.grid[y][x] = 1;
+      break;
+
+    case 'floor':
+    case 'erase':
+      removeSpecialAt(r, x, y);
+      r.grid[y][x] = 0;
+      break;
+
+    case 'door_locked':
+    case 'door_open': {
+      const locked = S.tool === 'door_locked';
+      removeNpcAt(r, x, y);
+      if (r.chest && r.chest.x === x && r.chest.y === y) r.chest = null;
+      let door = r.doors.find(d => d.x === x && d.y === y);
+      if (door) { door.locked = locked; }
+      else       { door = addDoor(r, x, y, locked); }
+      r.grid[y][x] = locked ? 2 : 3;
+      S.selCell = { x, y };
+      S.selObj  = { type: 'door', data: door };
+      renderProps();
+      break;
+    }
+
+    case 'npc':
+      if (r.grid[y][x] !== 1) {
+        removeNpcAt(r, x, y);
+        const npc = addNpc(r, x, y);
+        S.selCell = { x, y };
+        S.selObj  = { type: 'npc', data: npc };
+        renderProps();
+      }
+      break;
+
+    case 'chest':
+      if (r.grid[y][x] !== 1) r.chest = { x, y };
+      break;
+
+    case 'spawn':
+      if (r.grid[y][x] !== 1) r.spawn = { x, y };
+      break;
+  }
+  renderCanvas();
+}
+
+function removeSpecialAt(r, x, y) {
+  removeNpcAt(r, x, y);
+  const di = r.doors.findIndex(d => d.x === x && d.y === y);
+  if (di !== -1) r.doors.splice(di, 1);
+  if (r.chest && r.chest.x === x && r.chest.y === y) r.chest = null;
+}
+
+function removeNpcAt(r, x, y) {
+  const ni = r.npcs.findIndex(n => n.x === x && n.y === y);
+  if (ni !== -1) r.npcs.splice(ni, 1);
+}
+
+function genId(p) { return p + '_' + Math.random().toString(36).slice(2, 7); }
+
+function addDoor(r, x, y, locked) {
+  const d = { id: genId('d'), x, y, locked, toRoom: 0, toX: 1, toY: 1 };
+  r.doors.push(d); return d;
+}
+
+function addNpc(r, x, y) {
+  const n = {
+    id: genId('npc'), name: 'Nuovo NPC', x, y, unlocks: '',
+    riddle: {
+      question: "Inserisci qui l'indovinello...",
+      options: ['Opzione A', 'Opzione B', 'Opzione C', 'Opzione D'],
+      correct: 0
+    }
+  };
+  r.npcs.push(n); return n;
+}
+
+/* ─── Selezione cella ─────────────────────────────────────── */
+function selectCell(x, y) {
+  const r = room(); if (!r) return;
+  S.selCell = { x, y };
+
+  const npc   = r.npcs.find(n => n.x === x && n.y === y);
+  const door  = r.doors.find(d => d.x === x && d.y === y);
+  const chest = r.chest && r.chest.x === x && r.chest.y === y;
+  const spawn = r.spawn && r.spawn.x === x && r.spawn.y === y;
+
+  if      (npc)   S.selObj = { type: 'npc',   data: npc };
+  else if (door)  S.selObj = { type: 'door',  data: door };
+  else if (chest) S.selObj = { type: 'chest', data: r.chest };
+  else if (spawn) S.selObj = { type: 'spawn', data: r.spawn };
+  else            S.selObj = { type: 'tile',  tile: r.grid[y][x] };
+
+  renderProps();
+  renderCanvas();
+}
+
+/* ─── Pannello proprietà ──────────────────────────────────── */
+function esc(s) {
+  return String(s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function allDoors() {
+  return S.rooms.flatMap((r, i) => r.doors.map(d => ({ ...d, _ri: i })));
+}
+
+function renderProps() {
+  const el = document.getElementById('props-content');
+  if (!S.selCell || !S.selObj) {
+    el.innerHTML = '<p class="muted">Seleziona una cella.</p>'; return;
+  }
+  const { type, data } = S.selObj;
+
+  if (type === 'npc') {
+    const doors = allDoors();
+    el.innerHTML = `
+<div class="prop-form">
+  <p class="prop-type">👤 NPC</p>
+  <label>Nome<input id="p-npc-name" value="${esc(data.name)}"></label>
+  <label>Indovinello
+    <textarea id="p-npc-q" rows="3">${esc(data.riddle.question)}</textarea>
+  </label>
+  ${[0,1,2,3].map(i => `<label>${'ABCD'[i]}
+    <input id="p-opt-${i}" value="${esc(data.riddle.options[i] || '')}">
+  </label>`).join('')}
+  <label>Risposta corretta
+    <select id="p-correct">
+      ${[0,1,2,3].map(i =>
+        `<option value="${i}"${data.riddle.correct === i ? ' selected' : ''}>
+          ${'ABCD'[i]} — ${esc(data.riddle.options[i] || '')}
+        </option>`).join('')}
+    </select>
+  </label>
+  <label>Sblocca porta
+    <select id="p-unlocks">
+      <option value="">— nessuna —</option>
+      ${doors.map(d =>
+        `<option value="${d.id}"${data.unlocks === d.id ? ' selected' : ''}>
+          ${d.id} (stanza ${d._ri})
+        </option>`).join('')}
+    </select>
+  </label>
+  <div class="prop-actions">
+    <button onclick="updateNpc()">Aggiorna</button>
+    <button onclick="deleteNpc()" class="btn-danger">Elimina</button>
+  </div>
+</div>`;
+    return;
+  }
+
+  if (type === 'door') {
+    el.innerHTML = `
+<div class="prop-form">
+  <p class="prop-type">🚪 Porta</p>
+  <p class="muted" style="margin-bottom:6px;">ID: ${esc(data.id)} · ${data.x},${data.y}</p>
+  <label style="flex-direction:row;align-items:center;gap:6px;">
+    <input type="checkbox" id="p-locked"${data.locked ? ' checked' : ''}> Bloccata inizialmente
+  </label>
+  <label>Destinazione — Stanza
+    <select id="p-toroom">
+      ${S.rooms.map((r, i) =>
+        `<option value="${i}"${data.toRoom === i ? ' selected' : ''}>${i}: ${esc(r.name)}</option>`
+      ).join('')}
+    </select>
+  </label>
+  <div class="row2">
+    <label>X arrivo<input id="p-tox" type="number" min="0" value="${data.toX ?? 1}"></label>
+    <label>Y arrivo<input id="p-toy" type="number" min="0" value="${data.toY ?? 1}"></label>
+  </div>
+  <div class="prop-actions">
+    <button onclick="updateDoor()">Aggiorna</button>
+    <button onclick="deleteDoor()" class="btn-danger">Elimina</button>
+  </div>
+</div>`;
+    return;
+  }
+
+  if (type === 'chest') {
+    el.innerHTML = `
+<div class="prop-form">
+  <p class="prop-type">💰 Tesoro</p>
+  <p>Posizione: ${data.x}, ${data.y}</p>
+  <div class="prop-actions"><button onclick="deleteChest()" class="btn-danger">Rimuovi</button></div>
+</div>`;
+    return;
+  }
+
+  if (type === 'spawn') {
+    el.innerHTML = `
+<div class="prop-form">
+  <p class="prop-type">⭐ Spawn</p>
+  <p>Posizione: ${data.x}, ${data.y}</p>
+  <p class="muted">Usa lo strumento Spawn per spostarlo.</p>
+</div>`;
+    return;
+  }
+
+  const tileNames = { 0:'Pavimento', 1:'Muro', 2:'Porta chiusa', 3:'Porta aperta' };
+  el.innerHTML = `
+<div class="prop-form">
+  <p class="prop-type">Cella ${S.selCell.x}, ${S.selCell.y}</p>
+  <p>${tileNames[S.selObj.tile] ?? '?'}</p>
+</div>`;
+}
+
+/* ─── Aggiorna NPC ────────────────────────────────────────── */
+function updateNpc() {
+  if (S.selObj?.type !== 'npc') return;
+  const n = S.selObj.data;
+  n.name = document.getElementById('p-npc-name').value.trim() || 'NPC';
+  n.riddle.question = document.getElementById('p-npc-q').value;
+  n.riddle.options  = [0,1,2,3].map(i => document.getElementById(`p-opt-${i}`).value);
+  n.riddle.correct  = parseInt(document.getElementById('p-correct').value);
+  n.unlocks         = document.getElementById('p-unlocks').value;
+  renderCanvas();
+  showStatus('NPC aggiornato', 'ok');
+}
+
+function deleteNpc() {
+  if (S.selObj?.type !== 'npc') return;
+  const r = room();
+  const i = r.npcs.indexOf(S.selObj.data);
+  if (i !== -1) r.npcs.splice(i, 1);
+  S.selObj = null; S.selCell = null;
+  renderProps(); renderCanvas();
+}
+
+/* ─── Aggiorna Porta ─────────────────────────────────────── */
+function updateDoor() {
+  if (S.selObj?.type !== 'door') return;
+  const d = S.selObj.data;
+  d.locked = document.getElementById('p-locked').checked;
+  d.toRoom = parseInt(document.getElementById('p-toroom').value);
+  d.toX    = parseInt(document.getElementById('p-tox').value);
+  d.toY    = parseInt(document.getElementById('p-toy').value);
+  room().grid[d.y][d.x] = d.locked ? 2 : 3;
+  renderCanvas();
+  showStatus('Porta aggiornata', 'ok');
+}
+
+function deleteDoor() {
+  if (S.selObj?.type !== 'door') return;
+  const r = room();
+  const d = S.selObj.data;
+  const i = r.doors.indexOf(d);
+  if (i !== -1) r.doors.splice(i, 1);
+  r.grid[d.y][d.x] = 0;
+  S.selObj = null; S.selCell = null;
+  renderProps(); renderCanvas();
+}
+
+function deleteChest() {
+  room().chest = null;
+  S.selObj = null; S.selCell = null;
+  renderProps(); renderCanvas();
+}
+
+/* ─── Lista stanze ────────────────────────────────────────── */
+function renderRoomsList() {
+  const ul = document.getElementById('rooms-list');
+  ul.innerHTML = '';
+  S.rooms.forEach((r, i) => {
+    const li = document.createElement('li');
+    li.className = 'room-item' + (i === S.roomIdx ? ' active' : '');
+    li.textContent = `${i}: ${r.name}`;
+    li.onclick = () => switchRoom(i);
+    ul.appendChild(li);
+  });
+}
+
+function switchRoom(idx) {
+  S.roomIdx = idx;
+  S.selCell = null; S.selObj = null;
+  const r = room();
+  document.getElementById('room-label').textContent = r.name;
+  document.getElementById('cfg-name').value = r.name;
+  document.getElementById('cfg-cols').value = r.cols;
+  document.getElementById('cfg-rows').value = r.rows;
+  renderRoomsList();
+  renderProps();
+  renderCanvas();
+}
+
+function createGrid(cols, rows) {
+  return Array.from({ length: rows }, (_, y) =>
+    Array.from({ length: cols }, (_, x) =>
+      (x === 0 || y === 0 || x === cols - 1 || y === rows - 1) ? 1 : 0));
+}
+
+document.getElementById('add-room-btn').onclick = () => {
+  const nr = {
+    name: `STANZA ${S.rooms.length + 1}`,
+    cols: 12, rows: 8,
+    spawn: { x: 1, y: 1 }, npcs: [], doors: [], chest: null,
+    grid: createGrid(12, 8)
+  };
+  S.rooms.push(nr);
+  switchRoom(S.rooms.length - 1);
+};
+
+document.getElementById('del-room-btn').onclick = () => {
+  if (S.rooms.length <= 1) { showStatus('Il dungeon deve avere almeno una stanza.', 'err'); return; }
+  if (!confirm(`Eliminare la stanza "${room().name}"?`)) return;
+  S.rooms.splice(S.roomIdx, 1);
+  switchRoom(Math.max(0, S.roomIdx - 1));
+};
+
+document.getElementById('apply-cfg-btn').onclick = () => {
+  const r = room(); if (!r) return;
+  const newName = document.getElementById('cfg-name').value.trim() || r.name;
+  const newCols = Math.max(4, Math.min(30, parseInt(document.getElementById('cfg-cols').value) || r.cols));
+  const newRows = Math.max(4, Math.min(20, parseInt(document.getElementById('cfg-rows').value) || r.rows));
+  r.name = newName;
+  if (newCols !== r.cols || newRows !== r.rows) resizeRoom(r, newCols, newRows);
+  document.getElementById('room-label').textContent = newName;
+  document.getElementById('cfg-cols').value = newCols;
+  document.getElementById('cfg-rows').value = newRows;
+  renderRoomsList();
+  renderCanvas();
+  showStatus('Stanza aggiornata', 'ok');
+};
+
+function resizeRoom(r, nc, nr) {
+  const old = r.grid;
+  const ng = Array.from({ length: nr }, (_, y) =>
+    Array.from({ length: nc }, (_, x) => {
+      const border = (x === 0 || y === 0 || x === nc - 1 || y === nr - 1);
+      return (y < r.rows && x < r.cols) ? old[y][x] : (border ? 1 : 0);
+    }));
+  // forza bordi muri
+  for (let x = 0; x < nc; x++) { ng[0][x] = 1; ng[nr-1][x] = 1; }
+  for (let y = 0; y < nr; y++) { ng[y][0] = 1; ng[y][nc-1] = 1; }
+  r.cols = nc; r.rows = nr; r.grid = ng;
+  r.npcs  = r.npcs.filter(n => n.x < nc && n.y < nr);
+  r.doors = r.doors.filter(d => d.x < nc && d.y < nr);
+  if (r.chest && (r.chest.x >= nc || r.chest.y >= nr)) r.chest = null;
+  r.spawn.x = Math.min(r.spawn.x, nc - 2);
+  r.spawn.y = Math.min(r.spawn.y, nr - 2);
+}
+
+/* ─── Zoom ────────────────────────────────────────────────── */
+const ZOOM_STEPS = [0.5, 0.75, 1, 1.5, 2, 3];
+function setZoom(z) {
+  S.zoom = z;
+  document.getElementById('zoom-label').textContent = Math.round(z * 100) + '%';
+  applyZoom();
+}
+document.getElementById('zoom-in').onclick  = () => {
+  const i = ZOOM_STEPS.indexOf(S.zoom);
+  if (i < ZOOM_STEPS.length - 1) setZoom(ZOOM_STEPS[i + 1]);
+};
+document.getElementById('zoom-out').onclick = () => {
+  const i = ZOOM_STEPS.indexOf(S.zoom);
+  if (i > 0) setZoom(ZOOM_STEPS[i - 1]);
+};
+
+/* ─── Toolbar ─────────────────────────────────────────────── */
+document.querySelectorAll('.tool-btn').forEach(btn => {
+  btn.onclick = () => {
+    S.tool = btn.dataset.tool;
+    document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+  };
+});
+document.querySelector('[data-tool="wall"]').classList.add('active');
+
+/* ─── Salva & Reset ───────────────────────────────────────── */
+document.getElementById('save-btn').onclick = async () => {
+  const btn = document.getElementById('save-btn');
+  btn.disabled = true;
+  try {
+    const defs = S.rooms.map(r => ({
+      name: r.name, cols: r.cols, rows: r.rows,
+      grid: r.grid.map(row => [...row]),
+      spawn: { ...r.spawn },
+      npcs:  r.npcs.map(n => ({ ...n, riddle: { ...n.riddle, options: [...n.riddle.options] } })),
+      doors: r.doors.map(d => ({ ...d })),
+      chest: r.chest ? { ...r.chest } : null
+    }));
+    await API.saveDungeon(defs);
+    showStatus('✅ Dungeon salvato e trasmesso ai giocatori!', 'ok');
+  } catch (e) {
+    showStatus('❌ Errore: ' + e.message, 'err');
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+document.getElementById('reset-btn').onclick = async () => {
+  if (!confirm('Resettare la sessione?\nNPC e porte torneranno allo stato iniziale, i giocatori verranno spostati allo spawn.')) return;
+  try {
+    await API.reset();
+    showStatus('↺ Sessione resettata', 'ok');
+  } catch (e) {
+    showStatus('❌ ' + e.message, 'err');
+  }
+};
+
+/* ─── Asset ───────────────────────────────────────────────── */
+async function loadAssets() {
+  try { renderAssets(await API.getAssets()); } catch (e) { /* asset non bloccanti */ }
+}
+
+function renderAssets(files) {
+  const grid = document.getElementById('assets-grid');
+  grid.innerHTML = '';
+  if (!files.length) {
+    grid.innerHTML = '<p class="muted" style="margin-top:6px;font-size:13px;">Nessun asset caricato.</p>';
+    return;
+  }
+  files.forEach(name => {
+    const item = document.createElement('div');
+    item.className = 'asset-item';
+    item.title = name;
+    item.innerHTML = `
+      <img src="/assets/${encodeURIComponent(name)}" alt="${esc(name)}" loading="lazy">
+      <span class="asset-name">${esc(name)}</span>
+      <button class="asset-del" title="Elimina" onclick="event.stopPropagation();deleteAsset('${esc(name)}')">✖</button>`;
+    item.querySelector('img').onclick = () => {
+      navigator.clipboard?.writeText('/assets/' + name)
+        .then(() => showStatus('URL copiato: /assets/' + name, 'ok'));
+    };
+    grid.appendChild(item);
+  });
+}
+
+async function deleteAsset(name) {
+  if (!confirm(`Eliminare "${name}"?`)) return;
+  try { await API.deleteAsset(name); await loadAssets(); }
+  catch (e) { showStatus('Errore: ' + e.message, 'err'); }
+}
+
+async function uploadFiles(files) {
+  const arr = [...files].filter(f => /\.(png|jpg|jpeg|gif|svg|webp)$/i.test(f.name));
+  if (!arr.length) { showStatus('Nessun file immagine valido.', 'err'); return; }
+  let done = 0, failed = 0;
+  for (const f of arr) {
+    try { await API.uploadAsset(f); done++; }
+    catch (e) { failed++; }
+  }
+  showStatus(`Upload: ${done}/${arr.length}${failed ? `, ${failed} falliti` : ''}`, failed ? 'err' : 'ok');
+  await loadAssets();
+}
+
+const dropZone = document.getElementById('drop-zone');
+dropZone.addEventListener('dragover',  e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop',      e => {
+  e.preventDefault(); dropZone.classList.remove('drag-over');
+  uploadFiles(e.dataTransfer.files);
+});
+document.getElementById('file-input').onchange = e => {
+  uploadFiles(e.target.files);
+  e.target.value = '';
+};
+
+/* ─── Status bar ──────────────────────────────────────────── */
+let _stTimer;
+function showStatus(msg, type) {
+  const el = document.getElementById('status-msg');
+  el.textContent = msg;
+  el.className   = 'status-msg ' + (type || '');
+  el.style.opacity = 1;
+  clearTimeout(_stTimer);
+  _stTimer = setTimeout(() => { el.style.opacity = 0; }, 3500);
+}
+
+/* ─── Auth & avvio ────────────────────────────────────────── */
+document.getElementById('pw-btn').onclick = async () => {
+  const pw = document.getElementById('pw-input').value;
+  try {
+    const data = await API.login(pw);
+    S.token = data.token;
+    sessionStorage.setItem('dm_token', S.token);
+    await bootApp();
+  } catch (e) {
+    document.getElementById('pw-err').textContent = e.message;
+  }
+};
+document.getElementById('pw-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('pw-btn').click();
+});
+
+async function bootApp() {
+  document.getElementById('auth-overlay').style.display = 'none';
+  document.getElementById('app').hidden = false;
+  try {
+    S.rooms = await API.loadDungeon();
+    switchRoom(0);
+    await loadAssets();
+  } catch (e) {
+    showStatus('Errore caricamento: ' + e.message, 'err');
+  }
+}
+
+// Auto-login se token in sessionStorage
+window.addEventListener('load', async () => {
+  const saved = sessionStorage.getItem('dm_token');
+  if (!saved) return;
+  S.token = saved;
+  try {
+    S.rooms = await API.loadDungeon();
+    document.getElementById('auth-overlay').style.display = 'none';
+    document.getElementById('app').hidden = false;
+    switchRoom(0);
+    await loadAssets();
+  } catch (e) {
+    sessionStorage.removeItem('dm_token');
+    S.token = null;
+  }
+});
+</script>
+</body>
+</html>
