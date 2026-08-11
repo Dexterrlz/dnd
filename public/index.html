@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Il Dungeon degli Enigmi - Multiplayer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#100c09; --wall:#2c241d; --floor:#59503f; --wood:#6b4226;
+    --amber:#e0a458; --teal:#4fd1c5; --ink:#f2e9d8; --danger:#c1503f; --panel:#1c1611;
+  }
+  *{ box-sizing:border-box; }
+  html,body{
+    margin:0; padding:0; height:100%;
+    background: radial-gradient(ellipse at 50% 0%, #241b13 0%, var(--bg) 60%);
+    color:var(--ink); font-family:'VT323', monospace;
+    display:flex; align-items:center; justify-content:center; min-height:100vh;
+  }
+  #app{ width:100%; max-width:640px; padding:18px; }
+  .hud{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:10px 14px; background:var(--panel); border:2px solid var(--wood);
+    border-radius:6px 6px 0 0; gap:10px;
+  }
+  .torch{
+    width:14px; height:20px; border-radius:50% 50% 50% 50% / 60% 60% 40% 40%;
+    background:radial-gradient(circle, #ffd27a 0%, var(--amber) 45%, transparent 75%);
+    animation:flicker 1.6s infinite ease-in-out; flex-shrink:0;
+  }
+  @keyframes flicker{
+    0%,100%{ opacity:.85; transform:scale(1) translateY(0); }
+    30%{ opacity:1; transform:scale(1.08) translateY(-1px); }
+    55%{ opacity:.7; transform:scale(.94) translateY(1px); }
+    80%{ opacity:.95; transform:scale(1.03) translateY(0); }
+  }
+  #roomName{
+    font-family:'Press Start 2P', monospace; font-size:12px; letter-spacing:.5px;
+    text-align:center; color:var(--amber); text-shadow:0 0 6px rgba(224,164,88,.5);
+  }
+  #progress{ font-size:18px; color:var(--teal); white-space:nowrap; }
+  #canvasWrap{ position:relative; border:2px solid var(--wood); border-top:none; background:#000; line-height:0; }
+  canvas{ width:100%; height:auto; display:block; image-rendering:pixelated; image-rendering:crisp-edges; }
+  #toast{
+    position:absolute; left:50%; bottom:12px; transform:translateX(-50%) translateY(10px);
+    background:rgba(10,8,6,.92); border:1px solid var(--danger); color:var(--ink);
+    padding:8px 14px; border-radius:4px; font-size:16px; opacity:0; pointer-events:none;
+    transition:opacity .2s ease, transform .2s ease; max-width:88%; text-align:center;
+  }
+  #toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+  .hint{ text-align:center; font-size:15px; color:#a89a80; padding:8px 6px 0; }
+  .hint kbd{ background:#2a221a; border:1px solid #4a3c2c; border-radius:3px; padding:0 5px; font-family:monospace; color:var(--ink); }
+  #party{
+    display:flex; flex-wrap:wrap; gap:6px 14px; justify-content:center;
+    font-size:15px; padding:6px 6px 0; color:#c9bda3;
+  }
+  #party span.dot{ display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:4px; vertical-align:middle; }
+  #overlay{
+    position:fixed; inset:0; background:rgba(8,6,4,.72); display:flex;
+    align-items:center; justify-content:center; padding:20px;
+    opacity:0; pointer-events:none; transition:opacity .15s ease; z-index:10;
+  }
+  #overlay.open{ opacity:1; pointer-events:auto; }
+  #dialog{
+    width:100%; max-width:440px; background:linear-gradient(180deg,#241a12,#1a130d);
+    border:3px solid var(--wood); border-radius:8px;
+    box-shadow:0 0 0 1px #0008, 0 12px 30px rgba(0,0,0,.6);
+    padding:18px 20px 20px; transform:translateY(8px) scale(.98); transition:transform .15s ease;
+  }
+  #overlay.open #dialog{ transform:translateY(0) scale(1); }
+  #dialogName{ font-family:'Press Start 2P', monospace; font-size:12px; color:var(--amber); margin:0 0 12px; line-height:1.6; }
+  #dialogText{ font-size:22px; line-height:1.35; margin:0 0 16px; }
+  #dialogFeedback{ font-size:18px; min-height:22px; margin:-6px 0 10px; }
+  #dialogFeedback.ok{ color:#7fd68a; } #dialogFeedback.err{ color:var(--danger); }
+  .options{ display:flex; flex-direction:column; gap:8px; }
+  .opt-btn{
+    font-family:'VT323', monospace; font-size:20px; text-align:left; background:#2a2118;
+    border:2px solid #4a3c2c; color:var(--ink); padding:9px 12px; border-radius:5px; cursor:pointer;
+    transition:background .12s ease, border-color .12s ease;
+  }
+  .opt-btn:hover, .opt-btn:focus-visible{ background:#3a2c1c; border-color:var(--amber); outline:none; }
+  .opt-btn:disabled{ opacity:.5; cursor:default; }
+  .close-btn{
+    margin-top:14px; font-family:'VT323', monospace; font-size:20px; background:var(--wood);
+    border:2px solid #8a5a34; color:var(--ink); padding:8px 18px; border-radius:5px;
+    cursor:pointer; display:block; margin-left:auto;
+  }
+  .close-btn:hover{ background:#7d4d2c; }
+  #joinBox input{
+    width:100%; font-family:'VT323', monospace; font-size:22px; background:#2a2118;
+    border:2px solid #4a3c2c; color:var(--ink); padding:9px 12px; border-radius:5px; margin-bottom:12px;
+  }
+  #joinBox input:focus{ outline:none; border-color:var(--amber); }
+  #joinBox button{
+    width:100%; font-family:'VT323', monospace; font-size:20px; background:var(--teal);
+    color:#04342c; border:none; padding:10px; border-radius:5px; cursor:pointer; font-weight:bold;
+  }
+  #joinError{ color:var(--danger); font-size:16px; min-height:20px; margin-top:8px; text-align:center; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="hud">
+    <div class="torch"></div>
+    <div id="roomName">L'INGRESSO</div>
+    <div id="progress">Enigmi: 0/2</div>
+    <div class="torch"></div>
+  </div>
+  <div id="canvasWrap">
+    <canvas id="game"></canvas>
+    <div id="toast"></div>
+  </div>
+  <div id="party"></div>
+  <p class="hint">Muoviti con <kbd>&#8592;</kbd><kbd>&#8593;</kbd><kbd>&#8594;</kbd><kbd>&#8595;</kbd> o <kbd>WASD</kbd> &middot; avvicinati a un NPC per parlargli</p>
+</div>
+
+<div id="overlay">
+  <div id="dialog">
+    <h3 id="dialogName">???</h3>
+    <p id="dialogText"></p>
+    <p id="dialogFeedback"></p>
+    <div id="dialogOptions" class="options"></div>
+    <button id="dialogClose" class="close-btn">Chiudi</button>
+  </div>
+</div>
+
+<div id="overlay2" class="open" style="position:fixed;inset:0;background:rgba(8,6,4,.85);display:flex;align-items:center;justify-content:center;padding:20px;z-index:20;">
+  <div id="joinBox" style="width:100%;max-width:360px;background:linear-gradient(180deg,#241a12,#1a130d);border:3px solid #6b4226;border-radius:8px;padding:22px;">
+    <h2 style="font-family:'Press Start 2P',monospace;font-size:14px;color:#e0a458;margin:0 0 18px;text-align:center;line-height:1.7;">IL DUNGEON<br>DEGLI ENIGMI</h2>
+    <input id="nameInput" type="text" maxlength="16" placeholder="Il tuo nome (max 16 caratteri)">
+    <button id="joinBtn">Entra nel dungeon</button>
+    <p id="joinError"></p>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  const TILE = 40;
+  const FLOOR = 0, WALL = 1, DOOR_LOCKED = 2, DOOR_OPEN = 3;
+
+  const state = {
+    myId: null,
+    rooms: [],
+    players: {},
+    dialogOpen: false,
+    activeNpc: null
+  };
+
+  const socket = io();
+
+  /* ---------- JOIN SCREEN ---------- */
+  const overlay2 = document.getElementById('overlay2');
+  const nameInput = document.getElementById('nameInput');
+  const joinBtn = document.getElementById('joinBtn');
+  const joinError = document.getElementById('joinError');
+
+  function doJoin(){
+    const name = nameInput.value.trim() || 'Avventuriero';
+    joinBtn.disabled = true;
+    socket.emit('join', name);
+  }
+  joinBtn.addEventListener('click', doJoin);
+  nameInput.addEventListener('keydown', function(e){ if(e.key==='Enter') doJoin(); });
+
+  socket.on('joinRejected', function(msg){
+    joinError.textContent = msg;
+    joinBtn.disabled = false;
+  });
+
+  socket.on('init', function(data){
+    state.myId = data.you;
+    state.rooms = data.rooms;
+    state.players = {};
+    data.players.forEach(function(p){ state.players[p.id] = p; });
+    overlay2.classList.remove('open');
+    overlay2.style.display = 'none';
+    sizeCanvas();
+    updateHud();
+  });
+
+  socket.on('playerJoined', function(p){ state.players[p.id] = p; updateHud(); });
+  socket.on('playerLeft', function(id){ delete state.players[id]; updateHud(); });
+  socket.on('state', function(data){
+    data.players.forEach(function(p){ state.players[p.id] = p; });
+    sizeCanvas();
+    updateHud();
+  });
+  socket.on('roomsUpdate', function(rooms){ state.rooms = rooms; updateHud(); });
+  socket.on('blocked', function(msg){ showToast(msg); });
+  socket.on('chestFound', function(data){ showToast(data.name + ' ha trovato il tesoro!'); });
+
+  socket.on('riddleResult', function(data){
+    if(!state.dialogOpen || !state.activeNpc || state.activeNpc.id !== data.npcId) return;
+    if(data.correct){
+      dialogFeedback.textContent = 'Esatto! Un meccanismo scatta in lontananza...';
+      dialogFeedback.className = 'ok';
+      dialogOptions.innerHTML = '';
+    } else {
+      dialogFeedback.textContent = 'Risposta errata. Riprova.';
+      dialogFeedback.className = 'err';
+    }
+  });
+
+  /* ---------- CANVAS SETUP ---------- */
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  function myPlayer(){ return state.players[state.myId]; }
+  function myRoomIndex(){ const me = myPlayer(); return me ? me.roomIndex : 0; }
+
+  function sizeCanvas(){
+    const room = state.rooms[myRoomIndex()];
+    if(!room) return;
+    canvas.width = room.cols * TILE;
+    canvas.height = room.rows * TILE;
+  }
+
+  /* ---------- DISEGNO SEGNAPOSTO ---------- */
+  function drawFloor(px, py){
+    ctx.fillStyle = '#59503f'; ctx.fillRect(px, py, TILE, TILE);
+    ctx.fillStyle = 'rgba(0,0,0,0.10)';
+    const seed = (px*7 + py*13) % 5;
+    if(seed===0) ctx.fillRect(px+8, py+10, 4, 4);
+    if(seed===1) ctx.fillRect(px+22, py+18, 5, 3);
+    if(seed===2) ctx.fillRect(px+14, py+26, 3, 5);
+    ctx.strokeStyle = 'rgba(0,0,0,0.06)';
+    ctx.strokeRect(px+.5, py+.5, TILE-1, TILE-1);
+  }
+
+  function drawWall(px, py){
+    ctx.fillStyle = '#2c241d'; ctx.fillRect(px, py, TILE, TILE);
+    ctx.fillStyle = '#382d22'; ctx.fillRect(px, py, TILE, 6);
+    ctx.strokeStyle = '#1b1712'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(px, py+TILE/2); ctx.lineTo(px+TILE, py+TILE/2);
+    ctx.moveTo(px+TILE/2, py); ctx.lineTo(px+TILE/2, py+TILE/2);
+    ctx.moveTo(px+TILE/4, py+TILE/2); ctx.lineTo(px+TILE/4, py+TILE);
+    ctx.moveTo(px+3*TILE/4, py+TILE/2); ctx.lineTo(px+3*TILE/4, py+TILE);
+    ctx.stroke();
+  }
+
+  function drawDoor(px, py, locked){
+    ctx.fillStyle = '#59503f'; ctx.fillRect(px, py, TILE, TILE);
+    ctx.fillStyle = '#6b4226'; ctx.fillRect(px+4, py+3, TILE-8, TILE-6);
+    if(locked){
+      ctx.fillStyle = '#4a2c16'; ctx.fillRect(px+8, py+7, TILE-16, TILE-14);
+      ctx.fillStyle = '#caa063';
+      [[px+10,py+9],[px+TILE-12,py+9],[px+10,py+TILE-11],[px+TILE-12,py+TILE-11]].forEach(function(p){
+        ctx.beginPath(); ctx.arc(p[0], p[1], 1.6, 0, Math.PI*2); ctx.fill();
+      });
+      ctx.strokeStyle = '#e0a458'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(px+TILE/2, py+TILE/2-4, 5, Math.PI, 0); ctx.stroke();
+      ctx.fillStyle = '#e0a458'; ctx.fillRect(px+TILE/2-6, py+TILE/2-4, 12, 9);
+    } else {
+      ctx.fillStyle = '#241b13'; ctx.fillRect(px+9, py+6, TILE-18, TILE-9);
+      ctx.fillStyle = '#8a5a34';
+      ctx.fillRect(px+4, py+3, 5, TILE-6);
+      ctx.fillRect(px+TILE-9, py+3, 5, TILE-6);
+    }
+  }
+
+  function drawNpc(px, py, npc, t){
+    const bob = Math.sin(t/280 + (npc.x+npc.y)) * 2.5;
+    const cx = px+TILE/2, cy = py+TILE/2+bob;
+    ctx.fillStyle = npc.solved ? '#7a6a8a' : '#8a5aa0';
+    ctx.beginPath();
+    ctx.moveTo(cx-11, cy+14); ctx.quadraticCurveTo(cx, cy-2, cx+11, cy+14);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#e8d3b0';
+    ctx.beginPath(); ctx.arc(cx, cy-8, 8, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#2a2018';
+    ctx.beginPath(); ctx.arc(cx-3, cy-8, 1.3, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx+3, cy-8, 1.3, 0, Math.PI*2); ctx.fill();
+    const ix = px+TILE/2, iy = py-6+Math.sin(t/280)*2;
+    if(npc.solved){
+      ctx.strokeStyle = '#7fd68a'; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(ix-5, iy); ctx.lineTo(ix-1.5, iy+4); ctx.lineTo(ix+5, iy-5); ctx.stroke();
+    } else {
+      ctx.fillStyle = '#e0a458'; ctx.font = 'bold 16px monospace'; ctx.textAlign = 'center';
+      ctx.fillText('!', ix, iy+5);
+    }
+  }
+
+  function drawPlayer(px, py, player, t, isMe){
+    const bob = Math.sin(t/500 + px) * 1.5;
+    const cx = px+TILE/2, cy = py+TILE/2+bob;
+    ctx.fillStyle = player.color || '#4fd1c5';
+    ctx.beginPath();
+    ctx.moveTo(cx-11, cy+15); ctx.quadraticCurveTo(cx, cy-3, cx+11, cy+15);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#f0dcb8';
+    ctx.beginPath(); ctx.arc(cx, cy-9, 8, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#1a140f';
+    let nx=cx, ny=cy-9;
+    if(player.dir==='up') ny -= 11;
+    if(player.dir==='down') ny += 11;
+    if(player.dir==='left') nx -= 11;
+    if(player.dir==='right') nx += 11;
+    ctx.beginPath(); ctx.arc(nx, ny, 2.6, 0, Math.PI*2); ctx.fill();
+    ctx.font = (isMe ? 'bold ' : '') + '13px VT323, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = player.color || '#4fd1c5';
+    ctx.fillText(player.name, cx, py-10);
+  }
+
+  function drawChest(px, py, t){
+    const glow = 0.15 + Math.abs(Math.sin(t/500))*0.15;
+    ctx.fillStyle = 'rgba(212,175,55,'+glow+')';
+    ctx.beginPath(); ctx.arc(px+TILE/2, py+TILE/2, TILE*0.62, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#5a3a1e'; ctx.fillRect(px+8, py+18, TILE-16, TILE-24);
+    ctx.fillStyle = '#8a5a2e';
+    ctx.beginPath(); ctx.ellipse(px+TILE/2, py+18, TILE/2-8, 8, 0, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = '#d4af37'; ctx.fillRect(px+TILE/2-3, py+18, 6, 8);
+  }
+
+  /* ---------- RENDER LOOP ---------- */
+  function render(t){
+    const room = state.rooms[myRoomIndex()];
+    if(room){
+      for(let y=0; y<room.rows; y++){
+        for(let x=0; x<room.cols; x++){
+          const px = x*TILE, py = y*TILE;
+          const tile = room.grid[y][x];
+          if(tile===WALL) drawWall(px, py);
+          else{
+            drawFloor(px, py);
+            if(tile===DOOR_LOCKED || tile===DOOR_OPEN) drawDoor(px, py, tile===DOOR_LOCKED);
+          }
+        }
+      }
+      if(room.chest) drawChest(room.chest.x*TILE, room.chest.y*TILE, t);
+      room.npcs.forEach(function(npc){ drawNpc(npc.x*TILE, npc.y*TILE, npc, t); });
+
+      Object.values(state.players)
+        .filter(function(p){ return p.roomIndex === myRoomIndex(); })
+        .forEach(function(p){ drawPlayer(p.x*TILE, p.y*TILE, p, t, p.id===state.myId); });
+    }
+    requestAnimationFrame(render);
+  }
+  requestAnimationFrame(render);
+
+  /* ---------- TOAST ---------- */
+  let toastTimer = null;
+  function showToast(msg){
+    const el = document.getElementById('toast');
+    el.textContent = msg; el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.classList.remove('show'); }, 1600);
+  }
+
+  /* ---------- HUD ---------- */
+  function updateHud(){
+    const room = state.rooms[myRoomIndex()];
+    if(room) document.getElementById('roomName').textContent = room.name;
+    const totalNpcs = state.rooms.reduce(function(s,r){ return s + r.npcs.length; }, 0);
+    const solved = state.rooms.reduce(function(s,r){ return s + r.npcs.filter(function(n){return n.solved;}).length; }, 0);
+    document.getElementById('progress').textContent = 'Enigmi: ' + solved + '/' + totalNpcs;
+
+    const partyEl = document.getElementById('party');
+    partyEl.innerHTML = '';
+    Object.values(state.players).forEach(function(p){
+      const roomName = state.rooms[p.roomIndex] ? state.rooms[p.roomIndex].name : '?';
+      const span = document.createElement('span');
+      span.innerHTML = '<span class="dot" style="background:'+p.color+'"></span>' + p.name + ' &middot; ' + roomName;
+      partyEl.appendChild(span);
+    });
+  }
+
+  /* ---------- DIALOGO / ENIGMI ---------- */
+  const overlay = document.getElementById('overlay');
+  const dialogName = document.getElementById('dialogName');
+  const dialogText = document.getElementById('dialogText');
+  const dialogFeedback = document.getElementById('dialogFeedback');
+  const dialogOptions = document.getElementById('dialogOptions');
+  const dialogClose = document.getElementById('dialogClose');
+
+  function openDialog(npc){
+    state.dialogOpen = true;
+    state.activeNpc = npc;
+    dialogFeedback.textContent = ''; dialogFeedback.className = '';
+    dialogName.textContent = npc.name;
+    if(npc.solved){
+      dialogText.textContent = "Questo enigma e' gia' stato risolto dal gruppo. La via e' libera.";
+      dialogOptions.innerHTML = '';
+    } else {
+      dialogText.textContent = npc.question;
+      dialogOptions.innerHTML = '';
+      npc.options.forEach(function(opt, i){
+        const btn = document.createElement('button');
+        btn.className = 'opt-btn'; btn.textContent = opt;
+        btn.addEventListener('click', function(){
+          socket.emit('answerRiddle', { npcId: npc.id, index: i });
+        });
+        dialogOptions.appendChild(btn);
+      });
+    }
+    overlay.classList.add('open');
+  }
+  function closeDialog(){
+    state.dialogOpen = false; state.activeNpc = null;
+    overlay.classList.remove('open');
+  }
+  dialogClose.addEventListener('click', closeDialog);
+  overlay.addEventListener('click', function(e){ if(e.target===overlay) closeDialog(); });
+
+  /* ---------- MOVIMENTO ---------- */
+  function tryMove(dx, dy, dir){
+    if(state.dialogOpen) return;
+    const me = myPlayer();
+    if(!me) return;
+    const room = state.rooms[me.roomIndex];
+    if(!room) return;
+    const nx = me.x+dx, ny = me.y+dy;
+    if(nx<0 || ny<0 || nx>=room.cols || ny>=room.rows) return;
+
+    const npc = room.npcs.find(function(n){ return n.x===nx && n.y===ny; });
+    if(npc){ openDialog(npc); return; }
+
+    if(room.chest && room.chest.x===nx && room.chest.y===ny){
+      socket.emit('chestFound');
+      dialogName.textContent = 'Il Tesoro del Dungeon';
+      dialogText.textContent = 'Il gruppo ha raggiunto il tesoro! La sessione puo\' continuare da qui.';
+      dialogFeedback.textContent=''; dialogFeedback.className=''; dialogOptions.innerHTML='';
+      state.dialogOpen = true; state.activeNpc = null;
+      overlay.classList.add('open');
+      return;
+    }
+
+    const tile = room.grid[ny][nx];
+    if(tile===WALL){ showToast('E\' un muro.'); return; }
+    if(tile===DOOR_LOCKED){ showToast('La porta e\' chiusa a chiave. Risolvi l\'enigma per aprirla.'); return; }
+
+    me.dir = dir; // aggiornamento ottimistico locale, confermato dal server
+    socket.emit('move', { dx: dx, dy: dy, dir: dir });
+  }
+
+  const KEY_MAP = {
+    ArrowUp:['up',0,-1], w:['up',0,-1], W:['up',0,-1],
+    ArrowDown:['down',0,1], s:['down',0,1], S:['down',0,1],
+    ArrowLeft:['left',-1,0], a:['left',-1,0], A:['left',-1,0],
+    ArrowRight:['right',1,0], d:['right',1,0], D:['right',1,0]
+  };
+  let moveCooldown = false;
+  window.addEventListener('keydown', function(e){
+    if(document.activeElement === nameInput) return;
+    if(e.key==='Escape' && state.dialogOpen){ closeDialog(); return; }
+    const map = KEY_MAP[e.key];
+    if(!map) return;
+    e.preventDefault();
+    if(moveCooldown) return;
+    moveCooldown = true;
+    tryMove(map[1], map[2], map[0]);
+    setTimeout(function(){ moveCooldown = false; }, 130);
+  });
+
+  let touchStart = null;
+  canvas.addEventListener('touchstart', function(e){
+    const t = e.changedTouches[0]; touchStart = {x:t.clientX, y:t.clientY};
+  }, {passive:true});
+  canvas.addEventListener('touchend', function(e){
+    if(!touchStart) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touchStart.x, dy = t.clientY - touchStart.y;
+    if(Math.abs(dx) < 24 && Math.abs(dy) < 24){ touchStart = null; return; }
+    if(Math.abs(dx) > Math.abs(dy)) tryMove(dx>0?1:-1, 0, dx>0?'right':'left');
+    else tryMove(0, dy>0?1:-1, dy>0?'down':'up');
+    touchStart = null;
+  }, {passive:true});
+
+})();
+</script>
+</body>
+</html>

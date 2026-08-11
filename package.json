@@ -1,0 +1,20 @@
+{
+  "name": "dungeon-multiplayer",
+  "version": "1.0.0",
+  "description": "Dungeon degli Enigmi - sessione D&D multiplayer (fino a 4 giocatori)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test-client.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "socket.io": "^4.7.5"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.3"
+  }
+}
